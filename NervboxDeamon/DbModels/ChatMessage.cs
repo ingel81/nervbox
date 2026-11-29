@@ -8,7 +8,12 @@ namespace NervboxDeamon.DbModels
     {
         Text = 0,
         Gif = 1,
-        ShekelTransaction = 2
+        ShekelTransaction = 2,
+        /// <summary>
+        /// Chat receipt "NEUER REMIX" for an upload tagged "remixes" (mixer device). No schema change:
+        /// the sound hash is stored in the gif_url column, the message carries a readable text.
+        /// </summary>
+        Remix = 3
     }
 
     [Table("chat_messages")]

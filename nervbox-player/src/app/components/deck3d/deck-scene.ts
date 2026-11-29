@@ -1,20 +1,25 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { buildHousing, Housing } from './deck-housing';
+import { buildHousing, Housing, HousingDims, HousingVariant } from './deck-housing';
 import { installLayoutShim } from './deck-layout-shim';
 import { makeTableRoughCanvas, makeWoodCanvas } from './deck-textures';
-import { clamp, lerp } from './deck-util';
+import { clamp, convexHull, lerp } from './deck-util';
 
 /**
- * Gemeinsame 3D-Szene für Intro und 3D-Ansicht: Raum, Tisch, Schreibtischlampe und das Gehäuse.
+ * Gemeinsame 3D-Szene für Intro und 3D-Ansicht: Raum, Tisch, Schreibtischlampe und die Geräte.
  *
- * Prinzip: Die Oberseite des Geräts ist KEINE Textur, sondern das echte `.app-device`-DOM-Element.
+ * Prinzip: Die Oberseite eines Geräts ist KEINE Textur, sondern das echte `.app-device`-DOM-Element.
  * Es wird per CSS `matrix3d` exakt auf die Oberseite des three.js-Gehäuses projiziert (gleiche
  * Kamera); three.js rendert dahinter Tisch, Gehäuse, Licht und Schatten. Blickt die Kamera
  * senkrecht von oben mit passender Brennweite ({@link DeckScene.topPose}), wird die Matrix zur
  * Identität – die 3D-Ansicht geht nahtlos in die flache Oberfläche über.
  *
- * Das Gerät ist ein Keil (hinten höher). Die Szene rechnet im Rahmen der Oberseite; stattdessen ist
+ * Auf dem Tisch stehen mehrere gleich große Geräte nebeneinander ({@link DeckUnit}: Nervbox, rechts
+ * daneben der Mixer). Alle DOM-Oberseiten liegen im Layout im selben Slot; in der Welt steht jedes
+ * Gerät um seinen Versatz weiter rechts. Steht die Kamera senkrecht über einem Gerät, ist dessen
+ * Matrix die Identität. Die Lampe folgt dem Gerät, das gerade bedient wird ({@link DeckScene.setFocus}).
+ *
+ * Die Geräte sind Keile (hinten höher). Die Szene rechnet im Rahmen der Oberseite; stattdessen ist
  * die Umgebung (Tisch, Licht) um die Vorderkante gekippt.
  */
 
@@ -78,9 +83,264 @@ export interface LayoutRect {
   height: number;
 }
 
+export type DeckUnitId = 'nervbox' | 'mixer';
+
+export interface DeckUnitSpec {
+  id: DeckUnitId;
+  /** DOM-Oberseite; null = nur das Gehäuse steht auf dem Tisch (Gerät noch nie geöffnet) */
+  el: HTMLElement | null;
+}
+
+/**
+ * Ein Gerät auf dem Tisch: DOM-Oberseite, Gehäuse, Lage in der Welt und die eigene CSS-Matrix.
+ * Alle Geräte teilen sich das Layout-Rechteck ({@link DeckScene.rect}, derselbe Slot).
+ */
+export class DeckUnit {
+  el: HTMLElement | null = null;
+  readonly group = new THREE.Group();
+  /** Ruhelage: Mitte der Oberseite */
+  readonly rest = new THREE.Vector3();
+  /** Versatz der Ruhelage gegenüber dem Layout-Slot (Welt-x); 0 = dort, wo das DOM im Layout liegt */
+  offsetX = 0;
+  housing: Housing | null = null;
+  /** DOM-Oberseite wird projiziert (false: Gerät ist ausgeblendet, nur das Gehäuse steht da) */
+  projecting = true;
+  private readonly ledLight = new THREE.PointLight(0x4be585, 0, 2.6, 2);
+  private power = 0;
+  /** 0…1: Gehäuse aufgehellt (Zeiger liegt auf diesem Gerät, während es am Bildrand ruht) */
+  hover = 0;
+  /** zuletzt gesetzte CSS-Matrix (normiert), spaltenweise */
+  private readonly css = new Float64Array(16);
+  private cssValid = false;
+  private removeShim: (() => void) | null = null;
+  private readonly inv = new THREE.Matrix4();
+  private readonly m = new THREE.Matrix4();
+  private readonly v3 = new THREE.Vector3();
+  private readonly v3b = new THREE.Vector3();
+
+  constructor(
+    private readonly scene: DeckScene,
+    readonly id: DeckUnitId,
+    readonly index: number,
+    el: HTMLElement | null,
+  ) {
+    // Grüner Schein der Betriebs-LED auf dem Tisch
+    this.group.add(this.ledLight);
+    this.setElement(el);
+  }
+
+  get variant(): HousingVariant {
+    return this.id === 'mixer' ? 'mixer' : 'nervbox';
+  }
+
+  /** DOM-Oberseite setzen oder tauschen (z. B. Platzhalter → nachgeladenes Gerät). */
+  setElement(el: HTMLElement | null): void {
+    if (el === this.el) return;
+    this.releaseElement();
+    this.el = el;
+    if (!el) return;
+    el.style.transformOrigin = '0 0';
+    el.style.willChange = 'transform';
+    this.removeShim = installLayoutShim(el);
+  }
+
+  private releaseElement(): void {
+    const el = this.el;
+    this.cssValid = false;
+    this.removeShim?.();
+    this.removeShim = null;
+    this.el = null;
+    if (!el) return;
+    const ds = el.style;
+    ds.transform = '';
+    ds.transformOrigin = '';
+    ds.willChange = '';
+  }
+
+  /** Gehäuse (neu) aufbauen und in die Ruhelage stellen. */
+  build(dims: Omit<HousingDims, 'variant'>): void {
+    this.housing?.dispose();
+    this.housing = buildHousing({ ...dims, variant: this.variant });
+    this.group.add(this.housing.group);
+    this.group.position.copy(this.rest);
+    this.group.rotation.set(0, 0, 0);
+    this.ledLight.position.set(-dims.W / 2 + 0.7, -dims.HF * 0.6, dims.H / 2 + 0.25);
+    this.housing.setPower(this.power);
+    this.housing.setHover(this.hover);
+  }
+
+  /** Gerät eingeschaltet 0…1 (Betriebs-LED) */
+  setPower(level: number): void {
+    this.power = level;
+    this.housing?.setPower(level);
+    this.ledLight.intensity = 0.5 * level;
+  }
+
+  /** Gehäuse aufhellen 0…1 (Nachbargerät unter dem Zeiger) */
+  setHover(level: number): void {
+    this.hover = level;
+    this.housing?.setHover(level);
+  }
+
+  /** DOM-Oberseite exakt auf die Gehäuseoberseite projizieren (nach {@link DeckScene.updateView}). */
+  applyCssMatrix(): void {
+    const el = this.el;
+    if (!el || !this.projecting) return;
+    const scene = this.scene;
+    const { width: w, height: h } = scene.rect;
+    this.group.updateMatrixWorld(true);
+    // px (u, v, zCss) → lokale Gerätekoordinaten (Ursprung: Mitte Oberseite)
+    const m = this.m
+      .set(1 / S, 0, 0, -w / (2 * S), 0, 0, 1 / S, 0, 0, 1 / S, 0, -h / (2 * S), 0, 0, 0, 1)
+      .premultiply(this.group.matrixWorld)
+      .premultiply(scene.screenMatrix);
+    const e = m.elements;
+    // Normieren (w-Skalierung ist frei), hält Werte handlich
+    const s = 1 / e[15];
+    let css = 'matrix3d(';
+    for (let i = 0; i < 16; i++) {
+      const v = e[i] * s;
+      this.css[i] = v;
+      css += v.toFixed(i === 3 || i === 7 || i === 11 ? 9 : 6);
+      css += i < 15 ? ',' : ')';
+    }
+    this.cssValid = true;
+    el.style.transform = css;
+  }
+
+  clearCssMatrix(): void {
+    this.cssValid = false;
+    if (this.el) this.el.style.transform = '';
+  }
+
+  /**
+   * Bildschirmpunkt → Punkt im unverzerrten Layout (dort, wo er ohne 3D-Ansicht läge).
+   * Für Code, der Zeigerkoordinaten mit Layoutmaßen verrechnet.
+   */
+  unproject(clientX: number, clientY: number): { x: number; y: number } {
+    if (!this.cssValid) return { x: clientX, y: clientY };
+    const e = this.css;
+    const rect = this.scene.rect;
+    // Homographie der Ebene z=0: Spalten 0, 1, 3 und Zeilen 0, 1, 3 der Matrix
+    const a = e[0];
+    const b = e[4];
+    const c = e[12];
+    const d = e[1];
+    const f = e[5];
+    const g = e[13];
+    const h = e[3];
+    const i = e[7];
+    const j = e[15];
+    const X = clientX - rect.left;
+    const Y = clientY - rect.top;
+    const A = f * j - g * i;
+    const B = c * i - b * j;
+    const C = b * g - c * f;
+    const D = g * h - d * j;
+    const E = a * j - c * h;
+    const F = c * d - a * g;
+    const G = d * i - f * h;
+    const H = b * h - a * i;
+    const I = a * f - b * d;
+    const w = G * X + H * Y + I;
+    if (Math.abs(w) < 1e-9) return { x: clientX, y: clientY };
+    return {
+      x: (A * X + B * Y + C) / w + rect.left,
+      y: (D * X + E * Y + F) / w + rect.top,
+    };
+  }
+
+  /** Kamera im Rahmen der Oberseite (DOM-px) */
+  cameraLocal(out: LocalPoint): LocalPoint {
+    const rect = this.scene.rect;
+    this.inv.copy(this.group.matrixWorld).invert();
+    const c = this.v3.copy(this.scene.camera.position).applyMatrix4(this.inv);
+    out.u = c.x * S + rect.width / 2;
+    out.v = c.z * S + rect.height / 2;
+    out.n = c.y * S;
+    return out;
+  }
+
+  /** Lampe im Rahmen der Oberseite (nach {@link cameraLocal} bzw. applyCssMatrix aufrufen) */
+  lampLocal(out: LampInfo): LampInfo {
+    const scene = this.scene;
+    this.inv.copy(this.group.matrixWorld).invert();
+    const p = this.v3.copy(scene.lampPos).applyMatrix4(this.inv);
+    const t = this.v3b.copy(scene.lampTarget).applyMatrix4(this.inv);
+    const hw = scene.rect.width / 2;
+    const hh = scene.rect.height / 2;
+    out.u = p.x * S + hw;
+    out.v = p.z * S + hh;
+    out.n = p.y * S;
+    const dy = t.y - p.y;
+    const k = dy < -1e-6 && p.y > 0 ? -p.y / dy : 1;
+    const ax = p.x + (t.x - p.x) * k;
+    const az = p.z + (t.z - p.z) * k;
+    out.au = ax * S + hw;
+    out.av = az * S + hh;
+    const len = Math.hypot(ax - p.x, p.y, az - p.z);
+    out.radius = len * Math.tan(scene.lampAngle) * S;
+    out.cos = len > 1e-6 ? p.y / len : 0;
+    return out;
+  }
+
+  /** Projizierte Oberseite in Bildschirm-px (für Verdeckungstests) */
+  faceQuad(): [number, number][] {
+    const scene = this.scene;
+    const out: [number, number][] = [];
+    const hw = scene.DW / 2;
+    const hh = scene.DH / 2;
+    for (const [x, z] of [
+      [-hw, -hh],
+      [hw, -hh],
+      [hw, hh],
+      [-hw, hh],
+    ]) {
+      const v = this.v3.set(x, 0, z).applyMatrix4(this.group.matrixWorld).project(scene.camera);
+      out.push([((v.x + 1) / 2) * scene.vw, ((1 - v.y) / 2) * scene.vh]);
+    }
+    return out;
+  }
+
+  /**
+   * Umriss des ganzen Gehäuses (Oberseite, Front, Flanken) in Bildschirm-px, als konvexes Vieleck –
+   * für die Treffer-Fläche des Nachbargeräts. Nach {@link DeckScene.updateView} aufrufen.
+   * null: Das Gerät liegt nicht vollständig vor der Kamera.
+   */
+  silhouette(): [number, number][] | null {
+    const scene = this.scene;
+    const hw = scene.DW / 2;
+    const hd = scene.DH / 2;
+    this.group.updateMatrixWorld(true);
+    const pts: [number, number][] = [];
+    for (const [x, y, z] of [
+      [-hw, 0, -hd],
+      [hw, 0, -hd],
+      [hw, 0, hd],
+      [-hw, 0, hd],
+      [-hw, -scene.HF, hd],
+      [hw, -scene.HF, hd],
+      [-hw, -scene.HB, -hd],
+      [hw, -scene.HB, -hd],
+    ]) {
+      const v = this.v3.set(x, y, z).applyMatrix4(this.group.matrixWorld).project(scene.camera);
+      if (!(v.z > -1 && v.z < 1)) return null;
+      pts.push([((v.x + 1) / 2) * scene.vw, ((1 - v.y) / 2) * scene.vh]);
+    }
+    return convexHull(pts);
+  }
+
+  dispose(): void {
+    this.housing?.dispose();
+    this.housing = null;
+    this.releaseElement();
+  }
+}
+
 export class DeckScene {
   vw = window.innerWidth;
   vh = window.innerHeight;
+  /** Layout-Rechteck des Geräte-Slots (gilt für alle Geräte) */
   rect: LayoutRect = { left: 0, top: 0, width: 1, height: 1 };
   radiusPx = 0;
 
@@ -92,48 +352,47 @@ export class DeckScene {
   HB = 1;
   topY = 1;
   viewH = 1;
-  /** Ruhelage: Mitte der Oberseite – exakt dort, wo das DOM-Element im Layout liegt */
-  readonly rest = new THREE.Vector3();
+  /** Abstand zwischen zwei Geräten */
+  gap = 1;
 
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(36, 1, 0.1, 400);
-  readonly deviceGroup = new THREE.Group();
   readonly canvas: HTMLCanvasElement;
-  /** Lampe (Welt): Position, Richtung und Kosinus des Kegelwinkels – für Staub im Lichtkegel */
+  readonly units: DeckUnit[] = [];
+  /** das Gerät im Layout-Slot (Nervbox): Bezug für Maße, Tisch und Licht */
+  readonly main: DeckUnit;
+  /** Lampe (Welt): Position, Ziel, Richtung, Kegelwinkel – für Relief und Staub im Lichtkegel */
   readonly lampPos = new THREE.Vector3();
+  readonly lampTarget = new THREE.Vector3();
   readonly lampDir = new THREE.Vector3(0, -1, 0);
   lampCos = 0.8;
+  lampAngle = 0.6;
+  /** Clip → Bildschirm-px relativ zum Layout-Slot, mal Projektion und Kamera (je Bild neu) */
+  readonly screenMatrix = new THREE.Matrix4();
 
   /** gekippte Umgebung (Tisch, Licht) – Drehpunkt an der Gerätevorderkante auf Tischhöhe */
   private readonly env = new THREE.Group();
   private readonly envInner = new THREE.Group();
+  /** Lampe, Fülllicht und Lichtkegel: wandern mit dem bedienten Gerät ({@link setFocus}) */
+  private readonly rig = new THREE.Group();
+  private focusX = 0;
   private readonly spot: THREE.SpotLight;
   private spotBase = 1;
   private readonly fill: THREE.DirectionalLight;
-  private readonly ledLight: THREE.PointLight;
   private readonly table: THREE.Mesh;
   private cone: THREE.Mesh | null = null;
   private coneMat: THREE.ShaderMaterial | null = null;
-  private housing: Housing | null = null;
   private readonly pmrem: THREE.PMREMGenerator;
   private readonly disposables: { dispose: () => void }[] = [];
-  private readonly removeShim: () => void;
   private disposed = false;
 
-  private readonly mA = new THREE.Matrix4();
   private readonly mV = new THREE.Matrix4();
   private readonly mT = new THREE.Matrix4();
-  private readonly tmpM = new THREE.Matrix4();
-  private readonly inv = new THREE.Matrix4();
   private readonly v3 = new THREE.Vector3();
-  private readonly v3b = new THREE.Vector3();
-  /** zuletzt gesetzte CSS-Matrix (normiert), spaltenweise */
-  private readonly css = new Float64Array(16);
-  private cssValid = false;
 
   constructor(
-    readonly device: HTMLElement,
+    specs: DeckUnitSpec[],
     /** kleiner Schirm (Handy): sparsamere Auflösung */
     private readonly small: boolean,
   ) {
@@ -176,9 +435,16 @@ export class DeckScene {
     scene.environmentIntensity = 0.12;
     this.disposables.push(envTex);
 
+    this.envInner.add(this.rig);
     this.env.add(this.envInner);
     scene.add(this.env);
-    scene.add(this.deviceGroup);
+
+    specs.forEach((spec, i) => {
+      const unit = new DeckUnit(this, spec.id, i, spec.el);
+      this.units.push(unit);
+      scene.add(unit.group);
+    });
+    this.main = this.units[0];
 
     // Schreibtischlampe: warm, steht hinten links über dem Tisch (wie im Nachtschicht-Design)
     const spot = new THREE.SpotLight(LAMP_COLOR, 0, 0, 0.6, 0.5, 1.6);
@@ -189,23 +455,30 @@ export class DeckScene {
     spot.shadow.blurSamples = 16;
     spot.shadow.bias = -0.0005;
     spot.shadow.normalBias = 0.02;
-    this.envInner.add(spot, spot.target);
+    this.rig.add(spot, spot.target);
     this.spot = spot;
 
     // Kühles Nachtlicht von vorne rechts: zeigt Front und Tastenflanken, ohne die Lampe zu stören
     this.fill = new THREE.DirectionalLight(0x9db8d6, 0.8);
-    this.envInner.add(this.fill, this.fill.target);
+    this.rig.add(this.fill, this.fill.target);
     this.envInner.add(new THREE.HemisphereLight(0x3a3026, 0x080605, 0.1));
 
-    // Grüner Schein der Betriebs-LED auf dem Tisch
-    this.ledLight = new THREE.PointLight(0x4be585, 0, 2.6, 2);
-    this.deviceGroup.add(this.ledLight);
-
     this.table = this.buildTable();
-    device.style.transformOrigin = '0 0';
-    device.style.willChange = 'transform';
-    this.removeShim = installLayoutShim(device);
     this.layout();
+  }
+
+  /** Mitte der Nervbox-Oberseite – exakt dort, wo das DOM-Element im Layout liegt */
+  get rest(): THREE.Vector3 {
+    return this.main.rest;
+  }
+
+  /** Gruppe der Nervbox (das Intro lässt sie fallen) */
+  get deviceGroup(): THREE.Group {
+    return this.main.group;
+  }
+
+  unit(id: DeckUnitId): DeckUnit | undefined {
+    return this.units.find((u) => u.id === id);
   }
 
   // ------------------------------------------------------------------ Aufbau
@@ -244,14 +517,7 @@ export class DeckScene {
     const size = 130;
     const geo = new THREE.PlaneGeometry(size, size, 48, 48);
     const pos = geo.attributes['position'] as THREE.BufferAttribute;
-    const col = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) {
-      const d = Math.hypot(pos.getX(i), pos.getY(i));
-      const k = 1 - clamp((d - 10) / 22, 0, 1);
-      const f = k * k * (3 - 2 * k);
-      col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = f;
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3));
     const table = new THREE.Mesh(geo, mat);
     table.rotation.x = -Math.PI / 2;
     table.receiveShadow = true;
@@ -261,52 +527,89 @@ export class DeckScene {
   }
 
   /**
-   * Maße aus dem Layout übernehmen und alles Geometrieabhängige (neu) aufbauen. Wird beim Start und
-   * nach jeder Größenänderung des Fensters aufgerufen.
+   * Tisch um die Geräte herum hell, zum Rand hin schwarz. `half` = halber Abstand zwischen dem
+   * ersten und dem letzten Gerät: Der helle Bereich ist ein Langloch um alle Geräte.
    */
-  layout(): void {
-    const device = this.device;
-    this.vw = window.innerWidth;
-    this.vh = window.innerHeight;
-    // Layout-Rechteck ohne 3D-Transform messen
+  private fadeTable(half: number): void {
+    const geo = this.table.geometry;
+    const pos = geo.attributes['position'] as THREE.BufferAttribute;
+    const col = geo.attributes['color'] as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const d = Math.hypot(Math.max(0, Math.abs(pos.getX(i)) - half), pos.getY(i));
+      const k = 1 - clamp((d - 10) / 22, 0, 1);
+      const f = k * k * (3 - 2 * k);
+      col.setXYZ(i, f, f, f);
+    }
+    col.needsUpdate = true;
+  }
+
+  /** Hat sich seit dem letzten {@link layout} das Fenster oder der Geräte-Slot geändert? */
+  layoutChanged(): boolean {
+    if (window.innerWidth !== this.vw || window.innerHeight !== this.vh) return true;
+    const device = this.main.el;
+    if (!device) return false;
     const prev = device.style.transform;
     device.style.transform = 'none';
     const r = device.getBoundingClientRect();
     device.style.transform = prev;
-    this.rect = { left: r.left, top: r.top, width: r.width, height: r.height };
-    this.radiusPx = parseFloat(getComputedStyle(device).borderTopLeftRadius) || 0;
+    const q = this.rect;
+    return (
+      Math.abs(r.left - q.left) > 0.25 ||
+      Math.abs(r.top - q.top) > 0.25 ||
+      Math.abs(r.width - q.width) > 0.25 ||
+      Math.abs(r.height - q.height) > 0.25
+    );
+  }
 
-    this.DW = r.width / S;
-    this.DH = r.height / S;
+  /**
+   * Maße aus dem Layout übernehmen und alles Geometrieabhängige (neu) aufbauen. Wird beim Start und
+   * nach jeder Größenänderung des Fensters aufgerufen.
+   */
+  layout(): void {
+    const device = this.main.el;
+    this.vw = window.innerWidth;
+    this.vh = window.innerHeight;
+    if (device) {
+      // Layout-Rechteck ohne 3D-Transform messen
+      const prev = device.style.transform;
+      device.style.transform = 'none';
+      const r = device.getBoundingClientRect();
+      device.style.transform = prev;
+      this.rect = { left: r.left, top: r.top, width: r.width, height: r.height };
+      this.radiusPx = parseFloat(getComputedStyle(device).borderTopLeftRadius) || 0;
+    }
+    const rect = this.rect;
+
+    this.DW = rect.width / S;
+    this.DH = rect.height / S;
     // Massives Keilgehäuse wie eine echte Groovebox
     this.HF = clamp(Math.min(this.DW, this.DH) * 0.17, 0.8, 2);
     this.HB = this.HF + this.DH * Math.tan(SLOPE);
     const feet = 0.06;
     this.topY = feet + this.HF;
     this.viewH = this.vh / S;
-    this.rest.set(
-      (r.left + r.width / 2 - this.vw / 2) / S,
+    // nah beieinander: In der 3D-Ansicht ragt das Nachbargerät so als gut treffbarer Streifen ins
+    // Bild (Klick wechselt dorthin). In der senkrechten Draufsicht liegt es weiter außerhalb.
+    this.gap = clamp(this.DW * 0.045, 0.5, 0.9);
+    const rest = this.main.rest.set(
+      (rect.left + rect.width / 2 - this.vw / 2) / S,
       this.topY,
-      (r.top + r.height / 2 - this.vh / 2) / S,
+      (rect.top + rect.height / 2 - this.vh / 2) / S,
     );
 
     this.renderer.setSize(this.vw, this.vh, false);
     this.camera.aspect = this.vw / this.vh;
 
     // Umgebung kippen: Drehpunkt = Vorderkante des Geräts auf Tischhöhe
-    const pivot = this.v3.set(this.rest.x, 0, this.rest.z + this.DH / 2);
+    const pivot = this.v3.set(rest.x, 0, rest.z + this.DH / 2);
     this.env.position.copy(pivot);
     this.env.rotation.x = -SLOPE;
     this.envInner.position.copy(pivot).negate();
 
     const span = Math.max(this.DW, this.DH);
     const spot = this.spot;
-    spot.position.set(
-      this.rest.x - span * 0.36,
-      this.topY + 5 + span * 0.95,
-      this.rest.z - span * 0.3,
-    );
-    spot.target.position.set(this.rest.x + span * 0.02, 0, this.rest.z + span * 0.02);
+    spot.position.set(rest.x - span * 0.36, this.topY + 5 + span * 0.95, rest.z - span * 0.3);
+    spot.target.position.set(rest.x + span * 0.02, 0, rest.z + span * 0.02);
     const dist = spot.position.distanceTo(spot.target.position);
     spot.angle = Math.min(1.0, Math.atan((span * 0.62 + 2.6) / dist));
     this.spotBase = 3.4 * Math.pow(dist, 1.6);
@@ -314,31 +617,29 @@ export class DeckScene {
     spot.shadow.camera.far = dist + span + 8;
     spot.shadow.camera.updateProjectionMatrix();
 
-    this.fill.position.set(this.rest.x + span * 0.6, this.topY + span * 0.45, this.rest.z + span);
-    this.fill.target.position.copy(this.rest);
+    this.fill.position.set(rest.x + span * 0.6, this.topY + span * 0.45, rest.z + span);
+    this.fill.target.position.copy(rest);
 
-    this.table.position.set(this.rest.x, 0, this.rest.z);
-
-    this.housing?.dispose();
-    this.housing = buildHousing({
+    // Geräte nebeneinander: jedes um Breite + Abstand weiter rechts
+    const dims = {
       W: this.DW,
       H: this.DH,
       R: this.radiusPx / S,
       HF: this.HF,
       HB: this.HB,
       slope: SLOPE,
-    });
-    this.deviceGroup.add(this.housing.group);
-    this.deviceGroup.position.copy(this.rest);
-    this.deviceGroup.rotation.set(0, 0, 0);
-    this.ledLight.position.set(-this.DW / 2 + 0.7, -this.HF * 0.6, this.DH / 2 + 0.25);
+    };
+    for (const u of this.units) {
+      u.offsetX = u.index * (this.DW + this.gap);
+      u.rest.set(rest.x + u.offsetX, rest.y, rest.z);
+      u.build(dims);
+    }
+    const reach = this.units[this.units.length - 1].offsetX;
+    this.table.position.set(rest.x + reach / 2, 0, rest.z);
+    this.fadeTable(reach / 2);
 
     this.buildCone(dist);
-    this.env.updateMatrixWorld(true);
-    this.lampPos.setFromMatrixPosition(spot.matrixWorld);
-    this.lampDir.setFromMatrixPosition(spot.target.matrixWorld).sub(this.lampPos).normalize();
-    this.lampCos = Math.cos(spot.angle);
-    this.renderer.shadowMap.needsUpdate = true;
+    this.updateLamp();
   }
 
   /** Feiner, additiver Lichtkegel (Staub in der Luft). */
@@ -398,7 +699,7 @@ export class DeckScene {
     const dir = new THREE.Vector3().subVectors(spot.target.position, spot.position).normalize();
     cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
     cone.renderOrder = 5;
-    this.envInner.add(cone);
+    this.rig.add(cone);
     this.cone = cone;
   }
 
@@ -410,10 +711,30 @@ export class DeckScene {
     if (this.coneMat) this.coneMat.uniforms['uI'].value = cone;
   }
 
-  /** Gerät eingeschaltet 0…1 (Betriebs-LED) */
-  setPower(level: number): void {
-    this.housing?.setPower(level);
-    this.ledLight.intensity = 0.5 * level;
+  /** Gerät eingeschaltet 0…1 (Betriebs-LED); ohne Angabe die Nervbox */
+  setPower(level: number, unit: DeckUnit = this.main): void {
+    unit.setPower(level);
+  }
+
+  /**
+   * Die Lampe steht über dem Gerät, das bedient wird: `x` = Versatz gegenüber der Nervbox (Welt).
+   * Jedes Gerät sieht in seiner Ansicht dadurch gleich aus (Licht von hinten links).
+   */
+  setFocus(x: number): void {
+    if (Math.abs(x - this.focusX) < 1e-5) return;
+    this.focusX = x;
+    this.updateLamp();
+  }
+
+  private updateLamp(): void {
+    this.rig.position.x = this.focusX;
+    this.env.updateMatrixWorld(true);
+    this.lampPos.setFromMatrixPosition(this.spot.matrixWorld);
+    this.lampTarget.setFromMatrixPosition(this.spot.target.matrixWorld);
+    this.lampDir.copy(this.lampTarget).sub(this.lampPos).normalize();
+    this.lampAngle = this.spot.angle;
+    this.lampCos = Math.cos(this.spot.angle);
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   /**
@@ -434,13 +755,13 @@ export class DeckScene {
   // ------------------------------------------------------------------ Kamera
 
   /** Schrägansicht der 3D-Ansicht (Gerät steht auf dem Tisch) */
-  viewPose(): OrbitPose {
-    return this.fitPose(VIEW_POLAR, 0, VIEW_FOV);
+  viewPose(unit: DeckUnit = this.main): OrbitPose {
+    return this.fitPose(VIEW_POLAR, 0, VIEW_FOV, undefined, unit);
   }
 
-  /** Senkrechte Draufsicht mit exakter Rahmung: CSS-Matrix = Identität */
-  topPose(): OrbitPose {
-    return { fov: FOV_TOP, polar: 0, az: 0, hh: this.viewH / 2, tx: 0, tz: 0 };
+  /** Senkrechte Draufsicht mit exakter Rahmung: CSS-Matrix des Geräts = Identität */
+  topPose(unit: DeckUnit = this.main): OrbitPose {
+    return { fov: FOV_TOP, polar: 0, az: 0, hh: this.viewH / 2, tx: unit.offsetX, tz: 0 };
   }
 
   setPose(p: OrbitPose): void {
@@ -465,7 +786,9 @@ export class DeckScene {
     az: number,
     fov: number,
     margin = { x: 0.035, top: 0.05, bottom: 0.045 },
+    unit: DeckUnit = this.main,
   ): OrbitPose {
+    const rest = unit.rest;
     const hw = this.DW / 2;
     const hd = this.DH / 2;
     const pts: [number, number, number][] = [
@@ -481,8 +804,8 @@ export class DeckScene {
       polar,
       az,
       hh: this.viewH / 2,
-      tx: this.rest.x,
-      tz: this.rest.z,
+      tx: rest.x,
+      tz: rest.z,
     };
     const cam = this.camera;
     const aspect = this.vw / this.vh;
@@ -495,7 +818,7 @@ export class DeckScene {
       let minY = Infinity;
       let maxY = -Infinity;
       for (const [x, y, z] of pts) {
-        const v = this.v3.set(this.rest.x + x, this.rest.y + y, this.rest.z + z).project(cam);
+        const v = this.v3.set(rest.x + x, rest.y + y, rest.z + z).project(cam);
         minX = Math.min(minX, v.x);
         maxX = Math.max(maxX, v.x);
         minY = Math.min(minY, v.y);
@@ -516,13 +839,10 @@ export class DeckScene {
 
   // ------------------------------------------------------------------ DOM-Projektion
 
-  /** Matrizen aktualisieren und die DOM-Oberseite exakt auf die Gehäuseoberseite projizieren. */
-  applyCssMatrix(): void {
-    this.deviceGroup.updateMatrixWorld(true);
+  /** Kameramatrizen für das aktuelle Bild übernehmen (vor `applyCssMatrix`/`cameraLocal`). */
+  updateView(): void {
     this.camera.updateMatrixWorld(true);
-    const { width: w, height: h, left, top } = this.rect;
-    // px (u, v, zCss) → lokale Gerätekoordinaten (Ursprung: Mitte Oberseite)
-    this.mA.set(1 / S, 0, 0, -w / (2 * S), 0, 0, 1 / S, 0, 0, 1 / S, 0, -h / (2 * S), 0, 0, 0, 1);
+    const { left, top } = this.rect;
     // Clip → Bildschirm-px
     this.mV.set(
       this.vw / 2,
@@ -542,125 +862,28 @@ export class DeckScene {
       0,
       1,
     );
-    // … relativ zur Layout-Position des Elements
+    // … relativ zur Layout-Position des Slots
     this.mT.makeTranslation(-left, -top, 0);
-    const m = this.tmpM
+    this.screenMatrix
       .copy(this.mT)
       .multiply(this.mV)
       .multiply(this.camera.projectionMatrix)
-      .multiply(this.camera.matrixWorldInverse)
-      .multiply(this.deviceGroup.matrixWorld)
-      .multiply(this.mA);
-    const e = m.elements;
-    // Normieren (w-Skalierung ist frei), hält Werte handlich
-    const s = 1 / e[15];
-    let css = 'matrix3d(';
-    for (let i = 0; i < 16; i++) {
-      const v = e[i] * s;
-      this.css[i] = v;
-      css += v.toFixed(i === 3 || i === 7 || i === 11 ? 9 : 6);
-      css += i < 15 ? ',' : ')';
-    }
-    this.cssValid = true;
-    this.device.style.transform = css;
+      .multiply(this.camera.matrixWorldInverse);
+  }
+
+  /** Matrizen aktualisieren und alle sichtbaren DOM-Oberseiten auf ihre Gehäuse projizieren. */
+  applyCssMatrix(): void {
+    this.updateView();
+    for (const u of this.units) u.applyCssMatrix();
   }
 
   clearCssMatrix(): void {
-    this.cssValid = false;
-    this.device.style.transform = '';
-  }
-
-  /**
-   * Bildschirmpunkt → Punkt im unverzerrten Layout (dort, wo er ohne 3D-Ansicht läge).
-   * Für Code, der Zeigerkoordinaten mit Layoutmaßen verrechnet.
-   */
-  unproject(clientX: number, clientY: number): { x: number; y: number } {
-    if (!this.cssValid) return { x: clientX, y: clientY };
-    const e = this.css;
-    // Homographie der Ebene z=0: Spalten 0, 1, 3 und Zeilen 0, 1, 3 der Matrix
-    const a = e[0];
-    const b = e[4];
-    const c = e[12];
-    const d = e[1];
-    const f = e[5];
-    const g = e[13];
-    const h = e[3];
-    const i = e[7];
-    const j = e[15];
-    const X = clientX - this.rect.left;
-    const Y = clientY - this.rect.top;
-    const A = f * j - g * i;
-    const B = c * i - b * j;
-    const C = b * g - c * f;
-    const D = g * h - d * j;
-    const E = a * j - c * h;
-    const F = c * d - a * g;
-    const G = d * i - f * h;
-    const H = b * h - a * i;
-    const I = a * f - b * d;
-    const w = G * X + H * Y + I;
-    if (Math.abs(w) < 1e-9) return { x: clientX, y: clientY };
-    return {
-      x: (A * X + B * Y + C) / w + this.rect.left,
-      y: (D * X + E * Y + F) / w + this.rect.top,
-    };
-  }
-
-  /** Kamera im Rahmen der Oberseite (DOM-px) */
-  cameraLocal(out: LocalPoint): LocalPoint {
-    this.inv.copy(this.deviceGroup.matrixWorld).invert();
-    const c = this.v3.copy(this.camera.position).applyMatrix4(this.inv);
-    out.u = c.x * S + this.rect.width / 2;
-    out.v = c.z * S + this.rect.height / 2;
-    out.n = c.y * S;
-    return out;
-  }
-
-  /** Lampe im Rahmen der Oberseite (nach {@link applyCssMatrix} bzw. cameraLocal aufrufen) */
-  lampLocal(out: LampInfo): LampInfo {
-    this.inv.copy(this.deviceGroup.matrixWorld).invert();
-    const p = this.v3.copy(this.lampPos).applyMatrix4(this.inv);
-    const t = this.v3b.setFromMatrixPosition(this.spot.target.matrixWorld).applyMatrix4(this.inv);
-    const hw = this.rect.width / 2;
-    const hh = this.rect.height / 2;
-    out.u = p.x * S + hw;
-    out.v = p.z * S + hh;
-    out.n = p.y * S;
-    const dy = t.y - p.y;
-    const k = dy < -1e-6 && p.y > 0 ? -p.y / dy : 1;
-    const ax = p.x + (t.x - p.x) * k;
-    const az = p.z + (t.z - p.z) * k;
-    out.au = ax * S + hw;
-    out.av = az * S + hh;
-    const len = Math.hypot(ax - p.x, p.y, az - p.z);
-    out.radius = len * Math.tan(this.spot.angle) * S;
-    out.cos = len > 1e-6 ? p.y / len : 0;
-    return out;
+    for (const u of this.units) u.clearCssMatrix();
   }
 
   /** Tischhöhe (gekippt) an Welt-Tiefe z, im Rahmen der Geräteoberseite */
   tableY(z: number): number {
     return -(this.rest.z + this.DH / 2 - z) * Math.tan(SLOPE);
-  }
-
-  /** Projizierte Oberseite in Bildschirm-px (für Verdeckungstests) */
-  faceQuad(): [number, number][] {
-    const out: [number, number][] = [];
-    const hw = this.DW / 2;
-    const hh = this.DH / 2;
-    for (const [x, z] of [
-      [-hw, -hh],
-      [hw, -hh],
-      [hw, hh],
-      [-hw, hh],
-    ]) {
-      const v = this.v3
-        .set(x, 0, z)
-        .applyMatrix4(this.deviceGroup.matrixWorld)
-        .project(this.camera);
-      out.push([((v.x + 1) / 2) * this.vw, ((1 - v.y) / 2) * this.vh]);
-    }
-    return out;
   }
 
   render(): void {
@@ -676,8 +899,7 @@ export class DeckScene {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.housing?.dispose();
-    this.housing = null;
+    for (const u of this.units) u.dispose();
     this.cone?.geometry.dispose();
     for (const d of this.disposables) d.dispose();
     this.pmrem.dispose();
@@ -685,10 +907,5 @@ export class DeckScene {
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.canvas.remove();
-    const ds = this.device.style;
-    ds.transform = '';
-    ds.transformOrigin = '';
-    ds.willChange = '';
-    this.removeShim();
   }
 }

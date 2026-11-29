@@ -244,12 +244,16 @@ namespace NervboxDeamon
       });
 
       // ========== FRONTEND ROUTING ==========
-      // /       -> Player App (dev: DevProxy:PlayerUrl, prod: wwwroot)
-      // /mixer  -> Mixer App (dev: DevProxy:MixerUrl, prod: wwwroot/mixer)
+      // /                -> Player App (dev: DevProxy:PlayerUrl, prod: wwwroot)
+      // /instruments/... -> instrument samples of the mixer device (the mixer is part of the player)
+      // /mixer...        -> the former standalone mixer app: redirect into the player (/?view=mixer)
+
+      MapInstruments(app, env);
+      MapLegacyMixer(app);
 
       if (env.EnvironmentName == "Development")
       {
-        // Dev mode: Proxy to Angular dev servers
+        // Dev mode: Proxy to the Angular dev server of the player
         var httpClient = new HttpMessageInvoker(new SocketsHttpHandler()
         {
           UseProxy = false,
@@ -263,47 +267,12 @@ namespace NervboxDeamon
 
         var forwarder = app.ApplicationServices.GetRequiredService<IHttpForwarder>();
         var playerUrl = Configuration["DevProxy:PlayerUrl"] ?? "http://localhost:4711";
-        var mixerUrl = Configuration["DevProxy:MixerUrl"] ?? "http://localhost:4712";
-
-        // Mixer instruments live outside the mixer workspace (../instruments), which the Angular
-        // application builder cannot include as assets. Serve them directly in dev.
-        // On the Pi, deploy copies them to wwwroot/mixer/assets/instruments.
-        var instrumentsPath = Path.GetFullPath(Path.Combine(env.ContentRootPath, Configuration["DevProxy:InstrumentsPath"] ?? "../../instruments"));
-        if (Directory.Exists(instrumentsPath))
-        {
-          app.UseStaticFiles(new StaticFileOptions
-          {
-            FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(instrumentsPath),
-            RequestPath = "/mixer/assets/instruments",
-          });
-        }
-        else
-        {
-          _logger?.LogWarning("Dev mode: instruments folder not found: {Path}", instrumentsPath);
-        }
-
-        // Mixer: Proxy to mixer dev server (keep /mixer prefix - dev server uses --serve-path /mixer)
-        app.UseWhen(
-            context => context.Request.Path.Value != null && context.Request.Path.Value.StartsWith("/mixer"),
-            appInner =>
-            {
-              appInner.Run(async (context) =>
-              {
-                var error = await forwarder.SendAsync(context, mixerUrl, httpClient);
-                if (error != ForwarderError.None && error != ForwarderError.UpgradeResponseCanceled)
-                {
-                  var errorFeature = context.GetForwarderErrorFeature();
-                  _logger?.LogWarning("Mixer proxy error: {Error}, {Message}", error, errorFeature?.Exception?.Message);
-                }
-              });
-            });
 
         // Player: Proxy everything else to player dev server (catch-all)
         app.UseWhen(
             context => context.Request.Path.Value != null &&
                        !context.Request.Path.Value.StartsWith("/api") &&
-                       !context.Request.Path.Value.StartsWith("/ws") &&
-                       !context.Request.Path.Value.StartsWith("/mixer"),
+                       !context.Request.Path.Value.StartsWith("/ws"),
             appInner =>
             {
               appInner.Run(async (context) =>
@@ -317,40 +286,14 @@ namespace NervboxDeamon
               });
             });
 
-        _logger?.LogInformation("Dev mode: / -> {PlayerUrl} (Player), /mixer -> {MixerUrl} (Mixer)", playerUrl, mixerUrl);
+        _logger?.LogInformation("Dev mode: / -> {PlayerUrl} (Player)", playerUrl);
       }
       else
       {
-        // Production mode: Serve static files
-
-        // Serve Mixer app from /mixer path
-        app.UseWhen(
-            context => context.Request.Path.Value != null && context.Request.Path.Value.StartsWith("/mixer"),
-            appInner =>
-            {
-              appInner.UseStaticFiles(CachedStaticFiles());
-              appInner.Run(async (context) =>
-              {
-                context.Response.Headers.CacheControl = "no-cache";
-                var mixerIndexPath = Path.Combine(env.WebRootPath, "mixer", "index.html");
-                if (File.Exists(mixerIndexPath))
-                {
-                  context.Response.ContentType = "text/html";
-                  await context.Response.SendFileAsync(mixerIndexPath);
-                }
-                else
-                {
-                  context.Response.StatusCode = 404;
-                  await context.Response.WriteAsync("Mixer not found. Deploy mixer to wwwroot/mixer/");
-                }
-              });
-            });
-
-        // Serve Player app from root path
+        // Production mode: Serve the player app from wwwroot
         app.UseWhen(
             context => context.Request.Path.Value != null &&
-                       !context.Request.Path.Value.StartsWith("/api") &&
-                       !context.Request.Path.Value.StartsWith("/mixer"),
+                       !context.Request.Path.Value.StartsWith("/api"),
             appInner =>
             {
               appInner.UseStaticFiles(CachedStaticFiles());
@@ -389,6 +332,97 @@ namespace NervboxDeamon
       // configure/start IAchievementService
       var achievementService = app.ApplicationServices.GetRequiredService<IAchievementService>();
       achievementService.Init();
+    }
+
+    /// <summary>URL prefixes of the instrument samples: the current one and the alias of the former mixer app.</summary>
+    private static readonly string[] InstrumentPrefixes = { "/instruments", "/mixer/assets/instruments" };
+
+    /// <summary>Sound hashes handed over by a legacy link (/mixer?sounds=h1,h2).</summary>
+    private static readonly Regex LegacySounds = new Regex(@"^[A-Za-z0-9]{6,128}(,[A-Za-z0-9]{6,128})*$", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Instrument samples (one-shots) of the mixer device.
+    /// Dev: straight from ../instruments next to the repos. Pi: wwwroot/instruments (deploy.ps1).
+    /// Falls back to the location of the former mixer app (wwwroot/mixer/assets/instruments), and the
+    /// former URL /mixer/assets/instruments stays an alias - old tabs keep working until they reload.
+    /// Unknown files answer 404 (never the player's index.html).
+    /// </summary>
+    private void MapInstruments(IApplicationBuilder app, IWebHostEnvironment env)
+    {
+      var candidates = new System.Collections.Generic.List<string>();
+      var configured = Configuration["DevProxy:InstrumentsPath"];
+      if (!string.IsNullOrWhiteSpace(configured))
+        candidates.Add(Path.GetFullPath(Path.Combine(env.ContentRootPath, configured)));
+      if (env.EnvironmentName == "Development")
+        candidates.Add(Path.GetFullPath(Path.Combine(env.ContentRootPath, "../../instruments")));
+      if (!string.IsNullOrEmpty(env.WebRootPath))
+      {
+        candidates.Add(Path.Combine(env.WebRootPath, "instruments"));
+        candidates.Add(Path.Combine(env.WebRootPath, "mixer", "assets", "instruments"));
+      }
+
+      var instrumentsPath = candidates.FirstOrDefault(Directory.Exists);
+      if (instrumentsPath == null)
+        _logger?.LogWarning("Instruments folder not found (looked in: {Paths}) - /instruments answers 404", string.Join(", ", candidates));
+      else
+        _logger?.LogInformation("Instruments: /instruments -> {Path}", instrumentsPath);
+
+      app.UseWhen(
+          context => InstrumentPrefixes.Any(p => context.Request.Path.StartsWithSegments(p, StringComparison.OrdinalIgnoreCase)),
+          appInner =>
+          {
+            if (instrumentsPath != null)
+            {
+              var provider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(instrumentsPath);
+              foreach (var prefix in InstrumentPrefixes)
+              {
+                appInner.UseStaticFiles(new StaticFileOptions
+                {
+                  FileProvider = provider,
+                  RequestPath = prefix,
+                  // samples never change in place: a week of browser cache
+                  OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "public, max-age=604800",
+                });
+              }
+            }
+            appInner.Run(context =>
+            {
+              context.Response.StatusCode = StatusCodes.Status404NotFound;
+              return System.Threading.Tasks.Task.CompletedTask;
+            });
+          });
+    }
+
+    /// <summary>
+    /// The standalone mixer app (/mixer) is gone - the mixer is a device inside the player now.
+    /// Page links are redirected to /?view=mixer and keep their sounds; requests for the old
+    /// bundles (any file extension other than .html) answer 404.
+    /// </summary>
+    private void MapLegacyMixer(IApplicationBuilder app)
+    {
+      app.UseWhen(
+          context => context.Request.Path.StartsWithSegments("/mixer", StringComparison.OrdinalIgnoreCase),
+          appInner =>
+          {
+            appInner.Run(context =>
+            {
+              var extension = Path.GetExtension(context.Request.Path.Value);
+              if (!string.IsNullOrEmpty(extension) && !extension.StartsWith(".htm", StringComparison.OrdinalIgnoreCase))
+              {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return System.Threading.Tasks.Task.CompletedTask;
+              }
+
+              var target = "/?view=mixer";
+              var sounds = context.Request.Query["sounds"].ToString();
+              if (LegacySounds.IsMatch(sounds)) target += "&sounds=" + sounds;
+
+              // temporary on purpose: a cached permanent redirect could never be taken back
+              context.Response.Headers.CacheControl = "no-store";
+              context.Response.Redirect(target, permanent: false);
+              return System.Threading.Tasks.Task.CompletedTask;
+            });
+          });
     }
 
     // Angular bundles carry a content hash in their name (main-AEFIV4SO.js) -> cache forever.

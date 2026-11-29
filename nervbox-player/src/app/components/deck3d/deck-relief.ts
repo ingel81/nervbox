@@ -16,6 +16,9 @@ import { clamp, parseColor } from './deck-util';
  * Die schwarzen Schächte der Tasten (Box-Shadow-Ringe) bleiben an der Grundfläche: Solange das
  * Relief aktiv ist, blendet CSS sie am Element aus (`[data-nb-raised]`, styles/nacht/_20-view3d.scss)
  * und das Canvas zeichnet sie deckungsgleich nach.
+ *
+ * Jedes Gerät auf dem Tisch (Nervbox, Mixer) hat sein eigenes Relief. Ein ausgeblendetes Gerät
+ * pausiert seines ({@link DeckRelief.setPaused}) – es beobachtet und zeichnet dann nichts.
  */
 
 export interface ReliefView {
@@ -87,6 +90,15 @@ interface Item {
   moved: boolean;
 }
 
+/** Überlagerung im Gerät (Popover), die das Relief darunter verdeckt – in Gerätekoordinaten */
+interface Hole {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  r: number;
+}
+
 interface Layer {
   host: HTMLElement;
   scroller: boolean;
@@ -131,18 +143,31 @@ const COLLAR: Ring[] = [
   { s: 7, dx: 1.5, dy: 1.5, c: 'rgba(255,226,176,0.2)' },
   { s: 7, dx: -1, dy: -1, c: 'rgba(0,0,0,0.5)' },
 ];
+/** kleine Tasten im Spurzug des Mixers (Stumm/Solo): schmaler Schacht */
+const MINI: Ring[] = [{ s: 2.5, dx: 0, dy: 0, c: WELL_C }];
 const NONE: Ring[] = [];
 
-const RAISED_SEL = '.nk-pad, .nk-key, .nk-select, .nk-tag, .nk-tabs__tab, .nk-quickkey';
+const RAISED_SEL =
+  '.nk-pad, .nk-key, .nk-select, .nk-tag, .nk-tabs__tab, .nk-quickkey, .nk-minikey, .nk-bus__item';
 const RECESS_SEL =
-  '.nk-lcd, .nk-counter, .nk-input, .nk-rail, .nk-plate, .nk-printer, .nk-channel, .nk-logo, .nk-switch';
+  '.nk-lcd, .nk-counter, .nk-input, .nk-rail, .nk-plate, .nk-printer, .nk-channel, .nk-logo, .nk-switch, ' +
+  // Mixer: Bandfenster, Spurzüge, Master-Schacht, Rauchglas-Feld, Modus-Schalter, Modulschächte
+  '.nk-tape, .nk-track, .mx-master, .mx-ear, .nk-mode__switch, .nk-mod-slot, .mx-rack__bay';
 const ALL_SEL = `${RAISED_SEL}, ${RECESS_SEL}`;
+/**
+ * Überlagerungen im Gerät (Etikett an „AUF DIE BOX“, Menüs): schweben über der Fläche. Tasten darin
+ * bleiben flach, und das Relief der Tasten darunter wird an ihrer Stelle ausgespart – sonst lägen
+ * deren Flanken über dem Popover. Eigene Elemente: Attribut `data-nb-flat`.
+ */
+const FLAT_SEL = '.mx-label-pop, .mx-menu, [data-nb-flat]';
+const WATCH_SEL = `${ALL_SEL}, ${FLAT_SEL}`;
 const PUTTY: [number, number, number] = [90, 83, 70];
 
 /** Lichtspalt um die Oberseite bleibt sichtbar (1 px Rand der Tasten) */
 const RIM = 1;
 const ATTR = 'data-nb-raised';
-const ROOT_CLASS = 'nb-relief';
+/** am Gerät, solange sein Relief aktiv ist (CSS: styles/nacht/_20-view3d.scss) */
+const DEVICE_ATTR = 'data-nb-relief';
 /** Schlagschatten werden in 1/n Auflösung gezeichnet (weiche Kante beim Hochskalieren) */
 const SHADOW_DIV = 3;
 /** so weit sinkt eine gedrückte Taste (Anteil ihrer Höhe, der stehen bleibt) */
@@ -151,6 +176,7 @@ const PRESS_DOWN = 0.3;
 export class DeckRelief {
   private readonly layers = new Map<HTMLElement, Layer>();
   private readonly items = new Map<HTMLElement, Item>();
+  private holes: Hole[] = [];
   private readonly infos = new WeakMap<HTMLElement, { cls: string; info: Info | null }>();
   private view: ReliefView = { cu: 0, cv: 0, cn: 1000, lu: 0, lv: 0, ln: 2000, k: 0, sheen: 0 };
   private W = 1;
@@ -159,11 +185,12 @@ export class DeckRelief {
   private gen = 0;
   private active = false;
   private disposed = false;
+  private paused = false;
   private animating = false;
   private readonly dpr = Math.min(window.devicePixelRatio || 1, 2);
   private readonly mo: MutationObserver;
   private readonly ro: ResizeObserver;
-  private readonly observed = new WeakSet<Element>();
+  private observed = new WeakSet<Element>();
 
   constructor(private readonly device: HTMLElement) {
     // DOM-Änderungen (Sounds geladen, Filter, virtuelles Scrollen, Zustandsklassen) noch vor dem
@@ -172,22 +199,46 @@ export class DeckRelief {
       if (this.disposed) return;
       for (const r of records) {
         if (r.type === 'attributes') {
-          if ((r.target as Element).matches(ALL_SEL)) return this.refresh();
+          if ((r.target as Element).matches(WATCH_SEL)) return this.refresh();
         } else if (!this.ownNodes(r.addedNodes) || !this.ownNodes(r.removedNodes)) {
           return this.refresh();
         }
       }
     });
-    this.mo.observe(device, {
+    this.ro = new ResizeObserver(() => {
+      if (!this.disposed) this.refresh();
+    });
+    this.watchDom();
+    this.refresh();
+  }
+
+  private watchDom(): void {
+    this.mo.observe(this.device, {
       subtree: true,
       childList: true,
       attributes: true,
       attributeFilter: ['class', 'aria-pressed'],
     });
-    this.ro = new ResizeObserver(() => {
-      if (!this.disposed) this.refresh();
-    });
-    this.refresh();
+  }
+
+  /**
+   * Gerät ist ausgeblendet (das andere wird bedient): Relief flach, keine Beobachter, keine Arbeit.
+   * Beim Fortsetzen wird alles neu vermessen.
+   */
+  setPaused(on: boolean): void {
+    if (this.disposed || this.paused === on) return;
+    if (on) {
+      this.flatten();
+      this.paused = true;
+      this.mo.disconnect();
+      this.ro.disconnect();
+      this.observed = new WeakSet<Element>();
+      this.animating = false;
+    } else {
+      this.paused = false;
+      this.watchDom();
+      this.refresh();
+    }
   }
 
   private ownNodes(list: NodeList): boolean {
@@ -210,7 +261,11 @@ export class DeckRelief {
       this.ro.observe(el);
     };
     watch(this.device);
-    for (const el of Array.from(this.device.children)) watch(el);
+    // die beiden obersten Ebenen des Geräts (Leisten, Spalten) plus Platten und Schienen
+    for (const el of Array.from(this.device.children)) {
+      watch(el);
+      for (const child of Array.from(el.children)) watch(child);
+    }
     for (const el of Array.from(
       this.device.querySelectorAll('.app-body > *, .nk-plate, .nk-rail'),
     )) {
@@ -222,7 +277,7 @@ export class DeckRelief {
 
   /** Elemente neu erfassen und vermessen (Layout-Lesezugriffe gebündelt). */
   refresh(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.paused) return;
     const dev = this.device;
     const prevT = dev.style.transform;
     dev.style.transform = 'none';
@@ -246,13 +301,17 @@ export class DeckRelief {
       const hit = hostCache.get(el);
       if (hit) return hit;
       const cs = getComputedStyle(el);
+      const overflow = cs.overflowY + cs.overflowX;
       let res: { layer: HTMLElement; clip: HTMLElement | null };
-      if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX)) {
+      if (/(auto|scroll)/.test(overflow)) {
         // Scroll-Container: eigenes, mitscrollendes Canvas – braucht einen Positionierungsanker
         res =
           cs.position !== 'static'
             ? { layer: el as HTMLElement, clip: null }
             : { layer: dev, clip: el as HTMLElement };
+      } else if (/(hidden|clip)/.test(overflow)) {
+        // beschneidet, ohne zu scrollen (Platte mit Rand): Tasten darin enden an ihrer Kante
+        res = { layer: hostOf(el.parentElement).layer, clip: el as HTMLElement };
       } else {
         res = hostOf(el.parentElement);
       }
@@ -275,6 +334,8 @@ export class DeckRelief {
       if (!info) continue;
       // verschachtelte Tasten (Taste auf einem Pad) gehören zur äußeren Oberseite
       if (info.h > 0 && el.parentElement?.closest(RAISED_SEL)) continue;
+      // Tasten und Felder in einem Popover schweben mit ihm: kein Relief
+      if (el.closest(FLAT_SEL)) continue;
       const r = el.getBoundingClientRect();
       if (r.width < 8 || r.height < 8) continue;
       const host = hostOf(el.parentElement);
@@ -297,7 +358,18 @@ export class DeckRelief {
       let clip: Clip | null = null;
       if (host.clip) {
         const cr = rectOf(host.clip);
-        clip = { x: cr.left - dr.left, y: cr.top - dr.top, w: cr.width, h: cr.height };
+        if (layer.scroller) {
+          // Ausschnitt im Rahmen des Scroll-Inhalts (wie die Elemente dieser Ebene)
+          const sr = rectOf(layer.host);
+          clip = {
+            x: cr.left - sr.left - layer.host.clientLeft + layer.scrollX,
+            y: cr.top - sr.top - layer.host.clientTop + layer.scrollY,
+            w: cr.width,
+            h: cr.height,
+          };
+        } else {
+          clip = { x: cr.left - dr.left, y: cr.top - dr.top, w: cr.width, h: cr.height };
+        }
       }
       if (!item) {
         item = {
@@ -342,6 +414,21 @@ export class DeckRelief {
         item.layer = layer;
         layer.items.push(item);
       }
+    }
+    // sichtbare Überlagerungen: dort wird das Relief ausgespart
+    this.holes = [];
+    for (const el of Array.from(dev.querySelectorAll<HTMLElement>(FLAT_SEL))) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+      this.holes.push({
+        x: r.left - dr.left,
+        y: r.top - dr.top,
+        w: r.width,
+        h: r.height,
+        r: parseFloat(cs.borderTopLeftRadius) || 0,
+      });
     }
     dev.style.transform = prevT;
 
@@ -398,11 +485,24 @@ export class DeckRelief {
     }
     if (c.contains('nk-key')) {
       if (c.contains('nk-key--ghost')) return null;
-      const down = c.contains('nk-key--on') || c.contains('nk-key--pressed');
+      const down =
+        c.contains('nk-key--on') ||
+        c.contains('nk-key--pressed') ||
+        // Mixer: Vorhören (gehalten) und laufende Aufnahme sitzen tief wie eine eingerastete Taste
+        c.contains('nk-key--preview') ||
+        c.contains('nk-key--rec-on');
       if (c.contains('nk-key--round')) return mk(15, COLLAR, [140, 35, 28]);
       if (c.contains('nk-key--danger')) return mk(9, PLAIN, [138, 31, 25]);
       if (c.contains('nk-key--accent')) return mk(7, PLAIN, [205, 185, 136]);
-      const h = c.contains('nk-key--sm') ? 5 : c.contains('nk-key--lg') ? 8 : 7;
+      // Mixer: grün leuchtende Lauf-Taste (Band läuft) – eingerastet, Flanke in ihrem Grün
+      if (c.contains('nk-key--live')) {
+        return mk(2.5, WELL, parseColor(cs.getPropertyValue('--nk-own-edge')) ?? bg());
+      }
+      const h = c.contains('nk-key--sm')
+        ? 5
+        : c.contains('nk-key--lg') || c.contains('nk-key--xl')
+          ? 8
+          : 7;
       return mk(down ? 2.5 : h, WELL, bg());
     }
     if (c.contains('nk-select')) return mk(6, WELL, bg());
@@ -416,6 +516,18 @@ export class DeckRelief {
     if (c.contains('nk-quickkey')) {
       return c.contains('nk-quickkey--empty') ? null : mk(5, WELL, bg());
     }
+    if (c.contains('nk-minikey')) {
+      const down =
+        c.contains('nk-minikey--on') ||
+        c.contains('nk-minikey--mute-on') ||
+        c.contains('nk-minikey--solo-on') ||
+        el.getAttribute('aria-pressed') === 'true';
+      return mk(down ? 1.5 : 3.5, MINI, bg());
+    }
+    // Mixer: Bus-Wahl im Rack (Kappe wie eine Taste; „an“ ist die gedrückte Stellung)
+    if (c.contains('nk-bus__item')) {
+      return c.contains('nk-bus__item--on') ? mk(2, WELL, [42, 38, 32]) : mk(5, WELL, bg());
+    }
     // versenkt
     const dark: [number, number, number] = [16, 14, 11];
     if (c.contains('nk-lcd')) return mk(-7, NONE, dark, true);
@@ -427,6 +539,14 @@ export class DeckRelief {
     if (c.contains('nk-rail')) return mk(-3, NONE, [30, 27, 22]);
     if (c.contains('nk-plate')) return mk(-5, NONE, [30, 27, 22]);
     if (c.contains('nk-printer')) return mk(-5, NONE, [30, 27, 22]);
+    // Mixer
+    if (c.contains('nk-tape')) return mk(-6, NONE, dark, true);
+    if (c.contains('nk-track')) return mk(-3.5, NONE, dark);
+    if (c.contains('mx-master')) return mk(-4, NONE, [30, 27, 22]);
+    if (c.contains('mx-ear')) return mk(-3, NONE, dark, true);
+    if (c.contains('nk-mode__switch')) return mk(-3, NONE, dark);
+    if (c.contains('mx-rack__bay')) return mk(-5, NONE, dark);
+    if (c.contains('nk-mod-slot')) return mk(-4, NONE, dark);
     return null;
   }
 
@@ -537,7 +657,7 @@ export class DeckRelief {
 
   /** Kamera/Licht/Höhe setzen, Oberseiten verschieben und zeichnen. */
   setView(v: ReliefView): void {
-    if (this.disposed) return;
+    if (this.disposed || this.paused) return;
     this.view = v;
     this.place();
     this.draw();
@@ -640,7 +760,7 @@ export class DeckRelief {
   private setActive(on: boolean): void {
     if (this.active === on) return;
     this.active = on;
-    document.documentElement.classList.toggle(ROOT_CLASS, on);
+    this.device.toggleAttribute(DEVICE_ATTR, on);
   }
 
   /** Parallaxe berechnen und die Oberseiten im DOM verschieben. */
@@ -760,7 +880,24 @@ export class DeckRelief {
       this.passes(L, list);
       ctx.restore();
     }
-    if (!L.scroller) this.sheen(ctx);
+    if (!L.scroller) {
+      this.sheen(ctx);
+      this.punchHoles(ctx);
+    }
+  }
+
+  /** Popover im Gerät: Relief der Tasten darunter aussparen (das Popover liegt darüber). */
+  private punchHoles(ctx: CanvasRenderingContext2D): void {
+    if (!this.holes.length) return;
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = '#000';
+    for (const h of this.holes) {
+      ctx.beginPath();
+      // 2 px Zugabe: Lichtrand des Popovers
+      ctx.roundRect(h.x - 2, h.y - 2, h.w + 4, h.h + 4, h.r + 2);
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   /**
@@ -1065,6 +1202,6 @@ export class DeckRelief {
     this.items.clear();
     for (const L of this.layers.values()) L.canvas.remove();
     this.layers.clear();
-    document.documentElement.classList.remove(ROOT_CLASS);
+    this.device.removeAttribute(DEVICE_ATTR);
   }
 }

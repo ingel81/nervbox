@@ -11,36 +11,18 @@ import { CreditService } from '../../core/services/credit.service';
 import { LoudnessService } from '../../core/services/loudness.service';
 import { AvatarService } from '../../core/services/avatar.service';
 import { DeckViewService } from '../../core/services/deck-view.service';
-import { AchievementService } from '../../core/services/achievement.service';
 import { InventoryService } from '../../core/services/inventory.service';
 import { UserAvatarComponent } from '../shared/user-avatar/user-avatar.component';
 import { LcdGlyphComponent } from '../shared/lcd-glyph/lcd-glyph.component';
 import { ShekelPopoverComponent } from '../shared/shekel-popover/shekel-popover.component';
 import { ShopDialogComponent } from '../shop/shop-dialog.component';
+import { SORT_LABELS, SORT_OPTIONS, SortOption } from '../../shared/sound-sort';
 import { userInitials } from '../../shared/user-initials';
 
-export type SortOption =
-  | 'name-asc'
-  | 'name-desc'
-  | 'plays-desc'
-  | 'newest'
-  | 'duration-desc'
-  | 'duration-asc'
-  | 'votes-desc'
-  | 'votes-asc'
-  | 'random';
-
-export const SORT_LABELS: Record<SortOption, string> = {
-  'name-asc': 'Name A-Z',
-  'name-desc': 'Name Z-A',
-  'plays-desc': 'Meistgespielt',
-  'votes-desc': 'Beste Bewertung',
-  'votes-asc': 'Schlechteste Bewertung',
-  newest: 'Neueste',
-  'duration-desc': 'Längste',
-  'duration-asc': 'Kürzeste',
-  random: 'Zufall',
-};
+// Sortierung: Optionen, Beschriftungen und Vergleiche teilen sich Nervbox und Mixer
+// (shared/sound-sort.ts); von hier weitergereicht, damit bestehende Importe halten
+export { SORT_LABELS };
+export type { SortOption };
 
 /** Drehknopf-Stellung je Sortierung (Grad) */
 const KNOB_ANGLE: Record<SortOption, number> = {
@@ -333,7 +315,10 @@ const KNOB_ANGLE: Record<SortOption, number> = {
             [class]="hasSelection() ? 'nk-key nk-key--icon nk-key--accent' : 'nk-key nk-key--icon'"
             [attr.aria-label]="hasSelection() ? 'Auswahl im Mixer öffnen' : 'Mixer öffnen'"
             [matTooltip]="hasSelection() ? 'Auswahl im Mixer öffnen' : 'Mixer öffnen'"
-            (click)="hasSelection() ? openSelectionInMixer.emit() : openMixer()"
+            (click)="hasSelection() ? openSelectionInMixer.emit() : openMixer.emit()"
+            (pointerenter)="deckView.prepare(140)"
+            (pointerleave)="deckView.cancelPrepare()"
+            (focus)="deckView.prepare()"
           >
             <svg
               width="18"
@@ -622,20 +607,41 @@ const KNOB_ANGLE: Record<SortOption, number> = {
     .deck .nk-logo__word {
       font-size: 24px;
     }
+    /* Die Suche gibt nach, wenn es auf dem Deck eng wird (Auswahl: zusätzliche Tasten „Abwählen“
+       und „In Mixer“) – so ragt rechts nie etwas über die Gehäusekante. */
+    .deck .search-container {
+      flex: 0 1 auto;
+      min-width: 76px;
+    }
     .deck-search {
       width: 196px;
+      max-width: 100%;
+    }
+    .deck-search .nk-input__field {
+      min-width: 0;
     }
     /* Feld füllt die volle Höhe: ganze Fläche ist Eingabe, Text mit Luft */
     .deck-search .nk-input__field {
       align-self: stretch;
       height: auto;
     }
+    /* … und danach der Sortier-Wähler (Beschriftung kürzt mit Auslassungspunkten) */
+    .deck .sort-container {
+      flex: 0 1 auto;
+      /* nie schmaler als der Wähler selbst (min-width je Fensterbreite + Rand, siehe unten) */
+      min-width: 154px;
+    }
     .deck-sort {
       margin: 1px 2px;
       min-width: 150px;
+      max-width: calc(100% - 4px);
     }
     .deck-sort__label {
       flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
       text-align: left;
     }
     .deck-switch {
@@ -749,6 +755,9 @@ const KNOB_ANGLE: Record<SortOption, number> = {
       .deck-sort {
         min-width: 132px;
       }
+      .deck .sort-container {
+        min-width: 136px;
+      }
       .deck-tools {
         gap: 3px;
       }
@@ -763,8 +772,16 @@ const KNOB_ANGLE: Record<SortOption, number> = {
       .deck-sort {
         min-width: 118px;
       }
+      .deck .sort-container {
+        min-width: 122px;
+      }
       .deck-tools .nk-toolkey {
         width: 38px;
+      }
+      /* enge Tasten: Beschriftungen („SPIELHALLE“, „ABWÄHLEN“) sollen sich nicht berühren */
+      .deck-tools .nk-toolkey__label {
+        font-size: 8px;
+        letter-spacing: 0;
       }
     }
     /* Kleine Desktop-Fenster: Wortmarke weicht, Bedienung bleibt komplett */
@@ -780,8 +797,12 @@ const KNOB_ANGLE: Record<SortOption, number> = {
       .deck-search {
         width: 92px;
       }
+      /* schmalstes Deck: Der Wähler darf bis auf Knopf + Kürzel zusammenrücken */
       .deck-sort {
-        min-width: 104px;
+        min-width: 84px;
+      }
+      .deck .sort-container {
+        min-width: 88px;
       }
       .deck-tools .nk-toolkey {
         width: 34px;
@@ -903,19 +924,8 @@ export class ToolbarComponent {
   readonly avatarService = inject(AvatarService);
   readonly inventoryService = inject(InventoryService);
   private readonly dialog = inject(MatDialog);
-  private readonly achievementService = inject(AchievementService);
 
-  readonly sortOptions: SortOption[] = [
-    'name-asc',
-    'name-desc',
-    'plays-desc',
-    'votes-desc',
-    'votes-asc',
-    'newest',
-    'duration-desc',
-    'duration-asc',
-    'random',
-  ];
+  readonly sortOptions = SORT_OPTIONS;
   readonly sortLabels = SORT_LABELS;
 
   searchQuery = '';
@@ -949,6 +959,8 @@ export class ToolbarComponent {
   readonly restartTourClick = output<void>();
   readonly selectionModeToggle = output<void>();
   readonly openSelectionInMixer = output<void>();
+  /** Deck-Taste MIXER ohne Auswahl: Kamera fährt zum Mixer */
+  readonly openMixer = output<void>();
   readonly clearSelection = output<void>();
   readonly randomClick = output<void>();
 
@@ -968,11 +980,6 @@ export class ToolbarComponent {
 
   onSortChange(value: SortOption): void {
     this.sortChange.emit(value);
-  }
-
-  openMixer(): void {
-    this.achievementService.markMixerVisited().subscribe();
-    window.location.href = '/mixer';
   }
 
   /** Popover hängt direkt unter dem LCD-Feld (auf schmalen Schirmen mittig) */

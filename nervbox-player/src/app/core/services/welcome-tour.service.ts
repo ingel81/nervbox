@@ -1,6 +1,7 @@
-import { Injectable, signal, computed, inject, effect } from '@angular/core';
+import { Injectable, Injector, signal, computed, inject, effect, untracked } from '@angular/core';
 import { AuthService } from './auth.service';
 import { AchievementService } from './achievement.service';
+import { ActiveDeviceService } from './active-device.service';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { ShekelPopoverComponent } from '../../components/shared/shekel-popover/shekel-popover.component';
 
@@ -22,6 +23,8 @@ export class WelcomeTourService {
   private readonly auth = inject(AuthService);
   private readonly achievementService = inject(AchievementService);
   private readonly dialog = inject(MatDialog);
+  private readonly devices = inject(ActiveDeviceService);
+  private readonly injector = inject(Injector);
 
   private readonly USER_STORAGE_KEY_PREFIX = 'nervbox-welcome-tour';
   private readonly ADMIN_STORAGE_KEY_PREFIX = 'nervbox-admin-tour';
@@ -93,6 +96,55 @@ export class WelcomeTourService {
         // Delay to ensure UI is ready
         setTimeout(() => this.startAdminTour(), 500);
       }
+    });
+
+    // Die Tour erklärt die Nervbox. Wechselt der Benutzer mittendrin zum Mixer (die Mixer-Taste ist
+    // selbst ein Tour-Schritt), pausiert sie und macht bei der Rückkehr am selben Schritt weiter.
+    effect(() => {
+      const atNervbox = this.devices.active() === 'nervbox' && !this.devices.travelling();
+      const running = this.userTourActive() || this.adminTourActive();
+      untracked(() => {
+        if (!running || !this.tour) {
+          this.pausedStep = null;
+          return;
+        }
+        if (!atNervbox && this.pausedStep === null && this.devices.active() !== 'nervbox') {
+          this.pausedStep = this.tour.getCurrentStep?.()?.id ?? '';
+          this.tour.hide();
+        } else if (atNervbox && this.pausedStep !== null) {
+          const step = this.pausedStep;
+          this.pausedStep = null;
+          // kurz warten, bis die Oberfläche wieder steht (Sprechblasen richten sich am Layout aus)
+          setTimeout(() => {
+            if (this.tour && (this.userTourActive() || this.adminTourActive())) {
+              if (step) this.tour.show(step);
+              else this.tour.start();
+            }
+          }, 350);
+        }
+      });
+    });
+  }
+
+  /** Schritt, an dem die Tour pausiert (Benutzer ist am Mixer); null = läuft bzw. keine Tour */
+  private pausedStep: string | null = null;
+
+  /**
+   * Die Tour zeigt auf Bedienelemente der Nervbox: erst starten, wenn sie bedient wird (nach einem
+   * Link direkt in den Mixer also erst nach der Rückkehr).
+   */
+  private nervboxReady(): Promise<void> {
+    const ready = (): boolean => this.devices.active() === 'nervbox' && !this.devices.travelling();
+    if (ready()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const ref = effect(
+        () => {
+          if (!ready()) return;
+          ref.destroy();
+          setTimeout(resolve, 400);
+        },
+        { injector: this.injector },
+      );
     });
   }
 
@@ -230,6 +282,7 @@ export class WelcomeTourService {
     this.starting = true;
     try {
       await waitForIntro();
+      await this.nervboxReady();
     } finally {
       this.starting = false;
     }
@@ -342,7 +395,7 @@ export class WelcomeTourService {
       text: `Das Drei-Punkte-Menü bietet:<br><br>
         • <b>Auf Nervbox abspielen</b> - Spielt auf dem Pi<br>
         • <b>Im Browser anhören</b> - Spielt lokal in deinem Browser<br>
-        • <b>Im Mixer öffnen</b> - Zum Bearbeiten und Mixen<br>
+        • <b>In Mixer</b> - Legt den Sound aufs Band des Mixers<br>
         • <b>Auf Taste legen</b> - Sound per Zifferntaste 1–9 abspielen`,
       attachTo: { element: '.cdk-overlay-pane', on: 'left' },
       buttons: this.getNavButtons(),
@@ -362,7 +415,7 @@ export class WelcomeTourService {
     this.tour.addStep({
       id: 'selection',
       title: 'Multi-Select',
-      text: 'Mehrere Sounds auswählen!<br><br>1. Aktiviere den Auswahlmodus<br>2. Klicke auf Sounds zum Auswählen<br>3. Öffne alle gemeinsam im Mixer',
+      text: 'Mehrere Sounds auswählen!<br><br>1. Aktiviere den Auswahlmodus<br>2. Klicke auf Sounds zum Auswählen<br>3. Taste „In Mixer“: Alle liegen hintereinander auf dem Band',
       attachTo: { element: '[data-tour="selection"]', on: 'bottom' },
       buttons: this.getNavButtons(),
     });
@@ -371,7 +424,7 @@ export class WelcomeTourService {
     this.tour.addStep({
       id: 'mixer',
       title: 'Der Mixer',
-      text: 'Sounds mixen und überlagern<br>• Schneiden und loopen<br>• Neue Sounds erstellen',
+      text: 'Das zweite Gerät auf dem Tisch – die Kamera fährt hinüber.<br><br>• Sounds schneiden, mischen, aufnehmen<br>• Mit „AUF DIE BOX“ wird daraus ein neues Pad<br>• Die Taste „NERVBOX“ am Mixer bringt dich zurück',
       attachTo: { element: '[data-tour="mixer"]', on: 'bottom' },
       buttons: this.getNavButtons(),
     });
@@ -494,6 +547,7 @@ export class WelcomeTourService {
     this.starting = true;
     try {
       await waitForIntro();
+      await this.nervboxReady();
     } finally {
       this.starting = false;
     }

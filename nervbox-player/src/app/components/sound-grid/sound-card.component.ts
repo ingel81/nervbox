@@ -8,7 +8,8 @@ import { AuthService } from '../../core/services/auth.service';
 import { CreditService } from '../../core/services/credit.service';
 import { ConfigService } from '../../core/services/config.service';
 import { FavoritesService } from '../../core/services/favorites.service';
-import { AchievementService } from '../../core/services/achievement.service';
+import { ActiveDeviceService } from '../../core/services/active-device.service';
+import { DeckViewService } from '../../core/services/deck-view.service';
 import { ApiService } from '../../core/services/api.service';
 import { VoteService } from '../../core/services/vote.service';
 import { PadPlayState } from '../../core/services/now-playing.service';
@@ -203,9 +204,14 @@ const LONG_PRESS_MS = 450;
         <mat-icon>headphones</mat-icon>
         <span>Im Browser anhören</span>
       </button>
-      <button mat-menu-item (click)="openInMixer()">
+      <button
+        mat-menu-item
+        (click)="openInMixer()"
+        (pointerenter)="deckView.prepare(140)"
+        (pointerleave)="deckView.cancelPrepare()"
+      >
         <mat-icon>tune</mat-icon>
-        <span>Im Mixer öffnen</span>
+        <span>In Mixer</span>
       </button>
       @if (auth.isLoggedIn()) {
         <button mat-menu-item [matMenuTriggerFor]="keyMenu">
@@ -315,13 +321,14 @@ export class SoundCardComponent {
   private readonly creditService = inject(CreditService);
   readonly configService = inject(ConfigService);
   private readonly favoritesService = inject(FavoritesService);
-  private readonly achievementService = inject(AchievementService);
   private readonly api = inject(ApiService);
   private readonly voteService = inject(VoteService);
   private readonly loudness = inject(LoudnessService);
   private readonly hotkeys = inject(HotkeyService);
   private readonly soundService = inject(SoundService);
   private readonly voiceControl = inject(VoiceControlService);
+  private readonly devices = inject(ActiveDeviceService);
+  readonly deckView = inject(DeckViewService);
 
   readonly digits = HOTKEY_DIGITS;
   readonly effects = SOUND_EFFECTS;
@@ -335,6 +342,8 @@ export class SoundCardComponent {
   readonly rank = input<number | null>(null);
   /** Lampenanteil 0…1 (nah an der Schreibtischlampe oben links = heller) */
   readonly lampF = input<number>(0.5);
+  /** kurz aufblinken (neues Pad nach der Rückkehr vom Mixer) */
+  readonly flash = input<boolean>(false);
 
   readonly playClick = output<Sound>();
   readonly editClick = output<Sound>();
@@ -423,6 +432,7 @@ export class SoundCardComponent {
     else if (st?.own) c.push('nk-pad--playing-own');
     else if (st?.other) c.push('nk-pad--playing-other');
     if (this.isNew()) c.push('nk-pad--new');
+    if (this.flash()) c.push('nk-pad--flash');
     if (this.selectionMode()) c.push('nk-pad--selectable');
     if (this.isSelected()) c.push('nk-pad--selected');
     if (!this.auth.isLoggedIn()) c.push('nk-pad--guest');
@@ -625,9 +635,9 @@ export class SoundCardComponent {
     this.hotkeys.release(this.sound().hash);
   }
 
+  /** Pad-Menü „In Mixer“: Der Sound liegt beim Ankommen schon auf dem Band. */
   openInMixer(): void {
-    this.achievementService.markMixerVisited().subscribe();
-    window.location.href = `/mixer?sounds=${this.sound().hash}`;
+    this.devices.openMixer([this.sound().hash]);
   }
 
   playInBrowser(): void {

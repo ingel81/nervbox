@@ -1,12 +1,14 @@
 # =============================================================================
 # Nervbox Docker Multi-Stage Build
 # =============================================================================
-# Build Context: Parent directory containing both nervbox/ and nervbox-mixer/
+# Build Context: Parent directory containing nervbox/
 #
 # Stage 1: Build .NET Backend
-# Stage 2: Build nervbox-player (Angular 22)
-# Stage 3: Build nervbox-mixer (Angular 22)
-# Stage 4: Runtime Image
+# Stage 2: Build nervbox-player (Angular 22, includes the mixer device)
+# Stage 3: Runtime Image
+#
+# The mixer's instrument samples (../instruments, ~55 MB) are not part of the image:
+# mount them at /app/wwwroot/instruments (served as /instruments).
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -40,21 +42,7 @@ RUN cp src/environments/secrets.example.ts src/environments/secrets.ts
 RUN npm run build -- --configuration production
 
 # -----------------------------------------------------------------------------
-# Stage 3: nervbox-mixer Build (Angular 22)
-# -----------------------------------------------------------------------------
-FROM node:24-alpine AS mixer-build
-WORKDIR /app
-
-# Copy package files and install dependencies
-COPY nervbox-mixer/package*.json ./
-RUN npm ci --legacy-peer-deps
-
-# Copy source and build for Docker deployment (lan config has baseHref + nervboxApi)
-COPY nervbox-mixer/ ./
-RUN npm run build -- --configuration lan
-
-# -----------------------------------------------------------------------------
-# Stage 4: Runtime Image
+# Stage 3: Runtime Image
 # -----------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/aspnet:11.0-alpine AS runtime
 
@@ -75,9 +63,6 @@ COPY --from=backend-build /app/publish .
 
 # Copy player to wwwroot
 COPY --from=player-build /app/dist/nervbox-player/browser ./wwwroot/
-
-# Copy mixer to wwwroot/mixer (application builder outputs to dist/nervbox-mixer/browser)
-COPY --from=mixer-build /app/dist/nervbox-mixer/browser ./wwwroot/mixer/
 
 # Create data directories (all under /data for easy volume mounting)
 RUN mkdir -p /data/sounds /data/avatars /data/logs

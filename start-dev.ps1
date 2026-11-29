@@ -1,11 +1,12 @@
 #Requires -Version 7
 <#
 .SYNOPSIS
-    Nervbox Dev-Setup: startet Backend, Player und Mixer lokal unter Windows.
+    Nervbox Dev-Setup: startet Backend und Player lokal unter Windows.
 
 .DESCRIPTION
-    Backend (Kestrel) ist der Einstiegspunkt und leitet / an den Player-Dev-Server
-    und /mixer an den Mixer-Dev-Server weiter.
+    Backend (Kestrel) ist der Einstiegspunkt und leitet / an den Player-Dev-Server weiter.
+    Der Mixer ist ein Geraet im Player (/?view=mixer) - es gibt keinen eigenen Mixer-Server mehr;
+    seine Instrumente liefert das Backend unter /instruments aus ../instruments aus.
     Sound-Wiedergabe laeuft im Browser (PlaybackMode=Browser in appsettings.Development.json).
 
 .EXAMPLE
@@ -30,24 +31,24 @@ $ErrorActionPreference = 'Stop'
 # Konfiguration
 # ============================================
 # Eigener Port-Block fuer Nervbox-Dev (kollidiert nicht mit 3000/4200/5000/8080 usw.)
-$Ports = [ordered]@{ Backend = 4710; Player = 4711; Mixer = 4712 }
+$Ports = [ordered]@{ Backend = 4710; Player = 4711 }
+# Frueher lief hier der eigene Mixer-Dev-Server: 'stop' raeumt einen Rest davon noch mit ab
+$LegacyPorts = @(4712)
 
 $ScriptDir  = $PSScriptRoot
 $BackendDir = Join-Path $ScriptDir 'NervboxDeamon'
 $ReleaseDir = Join-Path $ScriptDir 'Release'
 $PlayerDir  = Join-Path $ScriptDir 'nervbox-player'
-$MixerDir   = [IO.Path]::GetFullPath((Join-Path $ScriptDir '../nervbox-mixer'))
+$InstrumentsDir = [IO.Path]::GetFullPath((Join-Path $ScriptDir '../instruments'))
 $LogDir     = Join-Path $env:TEMP 'nervbox-dev'
 $PidFile    = Join-Path $LogDir 'pids.json'
 $Logs       = [ordered]@{
     Backend = Join-Path $LogDir 'backend.log'
     Player  = Join-Path $LogDir 'player.log'
-    Mixer   = Join-Path $LogDir 'mixer.log'
 }
 $LogStyle = @{
     Backend = @{ Tag = '[BACK]'; Color = 'Green' }
     Player  = @{ Tag = '[PLAY]'; Color = 'Cyan' }
-    Mixer   = @{ Tag = '[MIX] '; Color = 'Magenta' }
 }
 
 # ============================================
@@ -92,6 +93,21 @@ function Test-PortsFree {
     return -not $busy
 }
 
+# Eintraege der PID-Datei als Name -> PID. Liest auch Dateien aelterer Skriptversionen (mit Mixer);
+# eine unlesbare Datei ergibt eine leere Liste.
+function Read-PidFile {
+    $result = [ordered]@{}
+    if (-not (Test-Path $PidFile)) { return $result }
+    try {
+        $pids = Get-Content $PidFile -Raw | ConvertFrom-Json
+        foreach ($prop in $pids.PSObject.Properties) {
+            if ($prop.Value -as [int]) { $result[$prop.Name] = [int]$prop.Value }
+        }
+    }
+    catch { }
+    return $result
+}
+
 function Wait-Port([int]$Port, [int]$TimeoutSec, [System.Diagnostics.Process]$Process) {
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline) {
@@ -109,8 +125,19 @@ function Start-Dev {
     Write-Host "=== nervbox Dev-Setup starten ===" -ForegroundColor Yellow
 
     if (Test-Path $PidFile) {
-        Write-Host "nervbox laeuft bereits (oder unsauber beendet)! Erst stoppen: .\start-dev.ps1 stop" -ForegroundColor Red
-        exit 1
+        # PID-Datei von unsauberem Ende (Fenster zu, Neustart): nur abbrechen, wenn wirklich noch was laeuft
+        $alive = @()
+        $pids = Read-PidFile
+        foreach ($name in $pids.Keys) {
+            $procId = $pids[$name]
+            if ((Get-Process -Id $procId -ErrorAction SilentlyContinue) -and (Test-OwnProcess $procId)) { $alive += $name }
+        }
+        if ($alive.Count -gt 0) {
+            Write-Host "nervbox laeuft bereits ($($alive -join ', '))! Neu starten: .\start-dev.ps1 restart" -ForegroundColor Red
+            exit 1
+        }
+        Write-Host "Veraltete PID-Datei entfernt (vorheriger Lauf unsauber beendet)." -ForegroundColor DarkYellow
+        Remove-Item $PidFile -Force
     }
     if (-not (Test-PortsFree)) {
         Write-Host "Abbruch. Eigene Reste beenden mit: .\start-dev.ps1 stop" -ForegroundColor Red
@@ -121,13 +148,14 @@ function Start-Dev {
     foreach ($f in $Logs.Values) { Set-Content -Path $f -Value $null }
 
     # node_modules bei Bedarf installieren
-    foreach ($dir in $PlayerDir, $MixerDir) {
-        if (-not (Test-Path (Join-Path $dir 'node_modules'))) {
-            Write-Host "Installiere npm-Pakete in $dir ..." -ForegroundColor Green
-            Push-Location $dir
-            try { & npm.cmd ci --no-audit --no-fund; if ($LASTEXITCODE -ne 0) { throw "npm ci fehlgeschlagen in $dir" } }
-            finally { Pop-Location }
-        }
+    if (-not (Test-Path (Join-Path $PlayerDir 'node_modules'))) {
+        Write-Host "Installiere npm-Pakete in $PlayerDir ..." -ForegroundColor Green
+        Push-Location $PlayerDir
+        try { & npm.cmd ci --no-audit --no-fund; if ($LASTEXITCODE -ne 0) { throw "npm ci fehlgeschlagen in $PlayerDir" } }
+        finally { Pop-Location }
+    }
+    if (-not (Test-Path $InstrumentsDir)) {
+        Write-Host "Hinweis: $InstrumentsDir fehlt - die Instrumente-Schublade des Mixers bleibt leer." -ForegroundColor DarkYellow
     }
 
     # Backend bauen (Debug, nach Release/ wie bisher)
@@ -138,26 +166,22 @@ function Start-Dev {
     Write-Host "Starte Player (Port $($Ports.Player))..." -ForegroundColor Green
     $player = Start-Logged $PlayerDir "npx ng serve --port $($Ports.Player) --host 0.0.0.0 --allowed-hosts=all" $Logs.Player
 
-    Write-Host "Starte Mixer (Port $($Ports.Mixer))..." -ForegroundColor Green
-    $mixer = Start-Logged $MixerDir "npx ng serve --port $($Ports.Mixer) --host 0.0.0.0 --allowed-hosts=all --configuration lan --serve-path /mixer" $Logs.Mixer
-
     Write-Host "Starte Backend (Port $($Ports.Backend))..." -ForegroundColor Green
     $env:ASPNETCORE_ENVIRONMENT = 'Development'
     $env:Kestrel__Endpoints__Http__Url = "http://0.0.0.0:$($Ports.Backend)"
     $env:DevProxy__PlayerUrl = "http://localhost:$($Ports.Player)"
-    $env:DevProxy__MixerUrl = "http://localhost:$($Ports.Mixer)"
     try {
         $backend = Start-Logged $ReleaseDir 'dotnet NervboxDeamon.dll' $Logs.Backend
     }
     finally {
-        Remove-Item Env:ASPNETCORE_ENVIRONMENT, Env:Kestrel__Endpoints__Http__Url, Env:DevProxy__PlayerUrl, Env:DevProxy__MixerUrl -ErrorAction SilentlyContinue
+        Remove-Item Env:ASPNETCORE_ENVIRONMENT, Env:Kestrel__Endpoints__Http__Url, Env:DevProxy__PlayerUrl -ErrorAction SilentlyContinue
     }
 
-    @{ Backend = $backend.Id; Player = $player.Id; Mixer = $mixer.Id } | ConvertTo-Json | Set-Content $PidFile
+    @{ Backend = $backend.Id; Player = $player.Id } | ConvertTo-Json | Set-Content $PidFile
 
     # Warten bis alles lauscht
     $ok = $true
-    foreach ($item in @(@('Backend', $backend, 60), @('Player', $player, 180), @('Mixer', $mixer, 180))) {
+    foreach ($item in @(@('Backend', $backend, 60), @('Player', $player, 180))) {
         $name, $proc, $timeout = $item
         Write-Host "  warte auf $name (Port $($Ports[$name]))... " -NoNewline
         if (Wait-Port $Ports[$name] $timeout $proc) { Write-Host "bereit" -ForegroundColor Green }
@@ -171,7 +195,7 @@ function Start-Dev {
 
     Write-Host ""
     Write-Host "Nervbox:  http://localhost:$($Ports.Backend)/        (Player via Backend)" -ForegroundColor Green
-    Write-Host "Mixer:    http://localhost:$($Ports.Backend)/mixer/" -ForegroundColor Green
+    Write-Host "Mixer:    http://localhost:$($Ports.Backend)/?view=mixer   (Geraet im Player)" -ForegroundColor Green
     Write-Host "Logs:     $LogDir"
     Write-Host ""
 
@@ -183,7 +207,7 @@ function Start-Dev {
     Write-Host "Strg+C beendet alle Services" -ForegroundColor Cyan
     Write-Host "=== Live Logs ===" -ForegroundColor Yellow
     try {
-        Show-Logs -StopWhenExited @($backend, $player, $mixer)
+        Show-Logs -StopWhenExited @($backend, $player)
     }
     finally {
         Write-Host ""
@@ -195,26 +219,28 @@ function Start-Dev {
 function Stop-Dev {
     Write-Host "=== nervbox Dev-Setup stoppen ===" -ForegroundColor Yellow
 
-    # 1. Gestartete Prozessbaeume (cmd.exe -> node/dotnet) beenden
+    # 1. Gestartete Prozessbaeume (cmd.exe -> node/dotnet) beenden - alles, was die PID-Datei nennt
+    #    (auch den Mixer-Server einer aelteren Skriptversion); nur eigene Prozesse, falls die PID
+    #    inzwischen neu vergeben wurde
     if (Test-Path $PidFile) {
-        $pids = Get-Content $PidFile -Raw | ConvertFrom-Json
-        foreach ($name in 'Backend', 'Player', 'Mixer') {
-            $procId = $pids.$name
-            if ($procId -and (Get-Process -Id $procId -ErrorAction SilentlyContinue)) {
+        $pids = Read-PidFile
+        foreach ($name in $pids.Keys) {
+            $procId = $pids[$name]
+            if ((Get-Process -Id $procId -ErrorAction SilentlyContinue) -and (Test-OwnProcess $procId)) {
                 if (Stop-ProcessTree $procId) { Write-Host "  $name (PID $procId) beendet" }
             }
         }
         Remove-Item $PidFile -Force
     }
 
-    # 2. Reste auf den Dev-Ports - aber nur eigene Prozesse
-    foreach ($name in $Ports.Keys) {
-        foreach ($procId in Get-PortProcessIds $Ports[$name]) {
+    # 2. Reste auf den Dev-Ports (und dem frueheren Mixer-Port) - aber nur eigene Prozesse
+    foreach ($port in @($Ports.Values) + $LegacyPorts) {
+        foreach ($procId in Get-PortProcessIds $port) {
             if (Test-OwnProcess $procId) {
-                if (Stop-ProcessTree $procId) { Write-Host "  Port $($Ports[$name]): Rest-Prozess $procId beendet" }
+                if (Stop-ProcessTree $procId) { Write-Host "  Port ${port}: Rest-Prozess $procId beendet" }
             }
-            else {
-                Write-Host "  Port $($Ports[$name]): fremder Prozess $procId - nicht angefasst" -ForegroundColor Yellow
+            elseif ($port -notin $LegacyPorts) {
+                Write-Host "  Port ${port}: fremder Prozess $procId - nicht angefasst" -ForegroundColor Yellow
             }
         }
     }

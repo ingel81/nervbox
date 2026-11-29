@@ -1,11 +1,93 @@
 /* ---------------------------------------------------------------------------
-   20 · 3D: Tasten-Relief (Intro + 3D-Ansicht) und Umschalter 2D/3D
-   Das Gerät wird per matrix3d auf ein three.js-Gehäuse projiziert
+   20 · Geräte-Slot und 3D: zwei Geräte auf dem Tisch (Nervbox, Mixer), Tasten-Relief
+   (Intro + 3D-Ansicht), Umschalter 2D/3D, Kamerafahrt
+   Die Geräte werden per matrix3d auf three.js-Gehäuse projiziert
    (app/components/deck3d). Hier nur die Regeln, die das DOM dafür braucht.
    --------------------------------------------------------------------------- */
+/* Slot: Nervbox und Mixer liegen im Layout im selben Feld des Tischs übereinander. Zu sehen ist in
+   Ruhe nur das bediente Gerät (core/services/deck-view.service.ts); das andere bleibt aufgebaut. */
+.app-desk {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.app-desk .app-device {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+/* Der Mixer wird nachgeladen; sein Wurzelelement ist das Gerät selbst */
+app-mixer-device {
+  display: contents;
+}
+/* nicht bedientes Gerät: weder sichtbar noch erreichbar (zusätzlich `inert`). Gilt ausdrücklich
+   für alles darin – ein Teil mit eigenem `visibility: visible` (Leuchtfaden, Griffe) schiene sonst
+   durch das Gerät hindurch, das gerade bedient wird. */
+.app-device[data-nb-away],
+.app-device[data-nb-away] * {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+/* sichtbares, aber nicht bedientes Gerät (Nachbar am Bildrand der 3D-Ansicht, Fahrt, Intro): nicht
+   bedienbar (zusätzlich `inert`) – Klicks fallen durch auf die Treffer-Fläche des Nachbargeräts
+   darunter. Eigene Animationen ruhen, damit in Ruhe nichts dauerhaft neu gemalt wird. */
+.app-device[data-nb-rest],
+.app-device[data-nb-rest] * {
+  pointer-events: none !important;
+}
+.app-device[data-nb-rest] *,
+.app-device[data-nb-rest] *::before,
+.app-device[data-nb-rest] *::after {
+  animation-play-state: paused !important;
+}
+/* Das Gerät selbst nimmt nach einem Wechsel den Fokus (Tastaturbedienung) – ohne Rahmen */
+.app-device:focus {
+  outline: none;
+}
+/* Mixer vor dem ersten Laden: dunkles Gehäuse (das Einschalt-Licht legt den Schleier darüber) */
+.app-device--standby {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.app-standby {
+  position: relative;
+  z-index: 62;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 26px;
+  color: var(--nk-iv);
+  font: 600 15px/1.2 var(--nk-font-mono);
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  text-align: center;
+  /* erst zeigen, wenn das Laden spürbar dauert */
+  animation: app-standby-in 0.3s ease 0.7s both;
+}
+.app-standby--failed {
+  animation: none;
+}
+.app-standby__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.app-standby__keys {
+  display: flex;
+  gap: 10px;
+}
+@keyframes app-standby-in {
+  from {
+    opacity: 0;
+  }
+}
+
 /* Relief aktiv: Die Oberseite angehobener Tasten wird verschoben; ihr schwarzer Schacht (Ringe im
-   Box-Shadow) muss an der Grundfläche bleiben – dort zeichnet ihn das Relief-Canvas nach. */
-html.nb-relief [data-nb-raised] {
+   Box-Shadow) muss an der Grundfläche bleiben – dort zeichnet ihn das Relief-Canvas nach.
+   Jedes Gerät (Nervbox, Mixer) trägt das Attribut, solange sein eigenes Relief aktiv ist. */
+html [data-nb-relief] [data-nb-raised] {
   --nk-well: transparent;
   --nk-shadow-seat: 0 0 0 0 transparent;
   --nk-shadow-well: 0 0 0 0 transparent;
@@ -34,4 +116,47 @@ html.nb-3d .app-device {
 }
 html.nb-3d-out .app-device {
   transition: box-shadow 0.4s ease;
+}
+/* Nachbargerät: steht außerhalb des Lampenlichts, etwas dunkler – unter dem Zeiger hellt es auf */
+html.nb-3d .app-device[data-nb-rest] {
+  filter: brightness(0.78);
+  transition:
+    filter 0.45s ease,
+    box-shadow 0.35s ease;
+}
+html.nb-3d .app-device[data-nb-rest][data-nb-hover] {
+  filter: brightness(1.04);
+  transition:
+    filter 0.16s ease,
+    box-shadow 0.35s ease;
+}
+/* 3D-Ansicht: Treffer-Fläche über dem Nachbargerät am Bildrand (components/deck3d/deck-neighbor.ts).
+   Unsichtbar und auf den Umriss des Gehäuses zugeschnitten. Liegt über dem 3D-Canvas, aber unter
+   den Geräten (z-index 1): Was zum bedienten Gerät gehört, bekommt seine Klicks wie immer.
+   Rückmeldung statt Fokusrahmen: Schild am Zeiger, das Gehäuse hellt sich in der Szene auf. */
+.nb-deck-neighbor {
+  position: fixed;
+  z-index: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  appearance: none;
+  cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.nb-deck-neighbor__tag {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  transition: opacity 0.12s ease;
+}
+.nb-deck-neighbor__tag[data-on] {
+  opacity: 1;
 }

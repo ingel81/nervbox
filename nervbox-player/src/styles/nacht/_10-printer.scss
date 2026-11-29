@@ -164,6 +164,67 @@
   font: 700 10px/14px var(--nk-font-paper);
   letter-spacing: 1px;
 }
+/* Bon „NEUER REMIX“: doppelt gerahmter Abschnitt mit Abspiel-Knopf (Druckerschwärze auf Papier) */
+.nk-printer__bon {
+  gap: 5px;
+  padding: 7px 0 8px;
+  border-top: 3px double rgb(31 27 22 / 0.75);
+  border-bottom: 3px double rgb(31 27 22 / 0.75);
+}
+.nk-printer__bon-head {
+  font: 700 13px var(--nk-font-paper);
+  letter-spacing: 1px;
+  text-align: center;
+}
+.nk-printer__play {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  margin-top: 1px;
+  padding: 5px 9px 4px 8px;
+  border: 1.5px solid var(--nk-paper-ink);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--nk-paper-ink);
+  font: 700 14px/1.2 var(--nk-font-paper);
+  text-align: left;
+  cursor: pointer;
+}
+.nk-printer__play:hover:not(:disabled),
+.nk-printer__play:focus-visible {
+  background: var(--nk-paper-ink);
+  color: var(--nk-paper);
+  outline: none;
+}
+.nk-printer__play:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.nk-printer__play:disabled {
+  cursor: default;
+  border-style: dashed;
+  color: var(--nk-paper-ink-2);
+}
+.nk-printer__play-icon {
+  flex-shrink: 0;
+}
+.nk-printer__play-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nk-printer__play-len {
+  flex-shrink: 0;
+  font-weight: 400;
+}
+.nk-printer__bon-foot {
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--nk-paper-ink-2);
+}
 .nk-printer__slot {
   position: relative;
   z-index: 2;

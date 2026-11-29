@@ -1,4 +1,4 @@
-export type ChatMessageType = 'text' | 'gif' | 'shekel-transaction';
+export type ChatMessageType = 'text' | 'gif' | 'shekel-transaction' | 'remix';
 
 export interface ChatMessage {
   id?: number;

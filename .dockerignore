@@ -2,7 +2,7 @@
 # Docker Build Ignore File
 # =============================================================================
 # Note: For GitHub Actions, the build context is the parent directory
-# containing both nervbox/ and nervbox-mixer/ (both repos checked out)
+# containing nervbox/ (the mixer is part of the player)
 # =============================================================================
 
 # -----------------------------------------------------------------------------

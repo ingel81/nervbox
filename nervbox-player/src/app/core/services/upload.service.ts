@@ -26,7 +26,8 @@ export class UploadService {
 
   // Allowed file extensions
   readonly allowedExtensions = ['.mp3', '.wav', '.ogg'];
-  readonly maxFileSize = 50 * 1024 * 1024; // 50MB
+  /** wie im Backend (SoundController.MaxUploadBytes): Die Länge ist frei, nur die Datei begrenzt */
+  readonly maxFileSize = 200 * 1024 * 1024; // 200MB
 
   // Upload state
   readonly isUploading = signal(false);

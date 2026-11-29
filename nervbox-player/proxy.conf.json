@@ -11,10 +11,9 @@
     "changeOrigin": true,
     "ws": true
   },
-  "/mixer": {
+  "/instruments": {
     "target": "http://localhost:4710",
     "secure": false,
-    "changeOrigin": true,
-    "logLevel": "debug"
+    "changeOrigin": true
   }
 }

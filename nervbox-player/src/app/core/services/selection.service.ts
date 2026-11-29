@@ -1,9 +1,9 @@
 import { Injectable, signal, computed, inject } from '@angular/core';
-import { AchievementService } from './achievement.service';
+import { ActiveDeviceService } from './active-device.service';
 
 @Injectable({ providedIn: 'root' })
 export class SelectionService {
-  private readonly achievementService = inject(AchievementService);
+  private readonly devices = inject(ActiveDeviceService);
   /** Selection-Modus aktiv/inaktiv */
   readonly selectionMode = signal(false);
 
@@ -51,13 +51,15 @@ export class SelectionService {
     this._selectedHashes.set(new Set());
   }
 
-  /** Auswahl im Mixer öffnen */
+  /**
+   * Auswahl im Mixer öffnen: Die Kamera fährt hinüber, die Sounds liegen in der Reihenfolge der
+   * Auswahl hintereinander auf dem Band. Der Auswahlmodus endet damit.
+   */
   openInMixer(): void {
-    const hashes = this.selectedSounds().join(',');
-    if (hashes) {
-      // Grant mixer visit achievement before navigation
-      this.achievementService.markMixerVisited().subscribe();
-      window.location.href = `/mixer?sounds=${hashes}`;
-    }
+    const hashes = this.selectedSounds();
+    if (!hashes.length) return;
+    this.devices.openMixer(hashes);
+    this.selectionMode.set(false);
+    this.clearSelection();
   }
 }

@@ -10,6 +10,269 @@
     <link rel="icon" type="image/x-icon" href="favicon.ico" sizes="48x48" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="manifest" href="manifest.webmanifest" />
+    <!--
+      Ladeanzeige (LCD im Nachtschicht-Stil). Steht schon, bevor die App startet: Markup, Stil und
+      Skript liegen deshalb hier und brauchen nichts aus den Bundles. Die App meldet ihren Fortschritt
+      über window.nbBoot (core/services/boot.service.ts) und blendet die Anzeige am Ende aus.
+      Farben = Tokens aus styles/nacht/_01-tokens.scss (dort noch nicht geladen, deshalb fest).
+    -->
+    <style>
+      html {
+        background: #050403;
+      }
+      #nb-boot {
+        position: fixed;
+        inset: 0;
+        z-index: 10000;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 34px;
+        background:
+          radial-gradient(ellipse 46% 40% at 50% 44%, rgb(255 226 176 / 0.07), transparent 70%),
+          #050403;
+        transition: opacity 0.28s ease;
+        -webkit-tap-highlight-color: transparent;
+        user-select: none;
+      }
+      #nb-boot.nb-boot--gate {
+        cursor: pointer;
+      }
+      #nb-boot.nb-boot--out {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .nb-boot__lcd {
+        width: min(404px, 86vw);
+        padding: 7px;
+        border-radius: 10px;
+        background: linear-gradient(160deg, #060505, #1d1b17);
+        box-shadow:
+          inset 2px 2px 4px rgb(0 0 0 / 0.95),
+          1.5px 1.5px 0 rgb(255 226 176 / 0.2),
+          -1px -1px 0 rgb(0 0 0 / 0.45),
+          0 0 26px 4px rgb(196 220 112 / 0.2);
+      }
+      .nb-boot__glass {
+        border-radius: 4px;
+        padding: 7px 12px 11px;
+        color: #18210d;
+        font:
+          26px/1 'VT323',
+          ui-monospace,
+          'Courier New',
+          monospace;
+        letter-spacing: 0.5px;
+        background:
+          radial-gradient(
+            ellipse 44px 70px at 0% 50%,
+            rgb(250 255 200 / 0.85),
+            rgb(250 255 200 / 0) 100%
+          ),
+          radial-gradient(
+            ellipse 36px 56px at 100% 28%,
+            rgb(250 255 200 / 0.6),
+            rgb(250 255 200 / 0) 100%
+          ),
+          linear-gradient(180deg, #a6bc5c 0%, #b8cd6c 45%, #adc263 100%);
+        box-shadow:
+          inset 0 0 12px rgb(46 62 14 / 0.45),
+          inset 0 0 0 1px rgb(0 0 0 / 0.55),
+          0 0 12px rgb(196 220 112 / 0.5);
+      }
+      .nb-boot__top {
+        display: flex;
+        justify-content: space-between;
+        height: 26px;
+      }
+      .nb-boot__text {
+        height: 24px;
+        margin: 3px 0 8px;
+        overflow: hidden;
+        font-size: 22px;
+        line-height: 24px;
+        white-space: nowrap;
+        opacity: 0.86;
+      }
+      /*
+        Blinkender LCD-Cursor: reine Deckkraft-Animation läuft im Compositor weiter, auch wenn die App
+        kurz blockiert (Pads rendern, 3D-Szene bauen) – die Anzeige wirkt nie eingefroren.
+      */
+      .nb-boot__cur {
+        display: inline-block;
+        width: 10px;
+        height: 18px;
+        margin-left: 6px;
+        vertical-align: -2px;
+        background: #18210d;
+        will-change: opacity;
+        animation: nb-boot-cur 1.06s steps(1, end) infinite;
+      }
+      #nb-boot.nb-boot--gate .nb-boot__cur {
+        display: none;
+      }
+      @keyframes nb-boot-cur {
+        50% {
+          opacity: 0;
+        }
+      }
+      /* Balken aus LCD-Segmenten: 9 px Segment, 3 px Lücke */
+      .nb-boot__bar {
+        height: 13px;
+        background: repeating-linear-gradient(
+          90deg,
+          rgb(24 33 13 / 0.15) 0 9px,
+          transparent 9px 12px
+        );
+      }
+      .nb-boot__bar i {
+        display: block;
+        width: 0;
+        height: 100%;
+        background: repeating-linear-gradient(90deg, #18210d 0 9px, transparent 9px 12px);
+      }
+      /* Einschalt-Taste: erscheint nur, wenn der Browser Ton ohne Klick sperrt (Intro mit Ton) */
+      .nb-boot__power {
+        height: 170px;
+      }
+      .nb-intro-gate {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 16px;
+        margin: 0;
+        border: 0;
+        padding: 0;
+        background: none;
+        color: rgb(255 226 176 / 0.82);
+        cursor: pointer;
+        font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+        animation: nb-gate-in 0.4s ease both;
+        transition: opacity 0.22s ease;
+      }
+      .nb-intro-gate[hidden] {
+        display: none;
+      }
+      .nb-intro-gate--on {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .nb-intro-gate:focus-visible {
+        outline: none;
+      }
+      .nb-intro-gate__key {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 92px;
+        height: 92px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 50% 38%, #34302b, #1a1815 72%);
+        box-shadow:
+          inset 0 2px 0 rgb(255 255 255 / 0.09),
+          inset 0 -4px 6px rgb(0 0 0 / 0.55),
+          0 0 0 6px #0d0c0a,
+          0 0 0 7px rgb(255 255 255 / 0.05),
+          0 12px 26px rgb(0 0 0 / 0.7);
+        transition:
+          transform 0.12s ease,
+          box-shadow 0.2s ease;
+      }
+      #nb-boot.nb-boot--gate:hover .nb-intro-gate__key,
+      .nb-intro-gate:focus-visible .nb-intro-gate__key {
+        box-shadow:
+          inset 0 2px 0 rgb(255 255 255 / 0.12),
+          inset 0 -4px 6px rgb(0 0 0 / 0.55),
+          0 0 0 6px #0d0c0a,
+          0 0 0 7px rgb(255 255 255 / 0.09),
+          0 0 34px rgb(255 70 50 / 0.22),
+          0 12px 26px rgb(0 0 0 / 0.7);
+      }
+      #nb-boot.nb-boot--gate:active .nb-intro-gate__key,
+      .nb-intro-gate--on .nb-intro-gate__key {
+        transform: translateY(2px) scale(0.97);
+      }
+      .nb-intro-gate__key svg {
+        width: 38px;
+        height: 38px;
+        fill: none;
+        stroke: rgb(255 92 70);
+        stroke-width: 2.4;
+        stroke-linecap: round;
+        filter: drop-shadow(0 0 6px rgb(255 70 50 / 0.75));
+      }
+      .nb-intro-gate__led {
+        position: absolute;
+        top: 13px;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: rgb(255 70 50);
+        box-shadow: 0 0 8px 2px rgb(255 70 50 / 0.7);
+        animation: nb-gate-led 1.6s ease-in-out infinite;
+      }
+      .nb-intro-gate--on .nb-intro-gate__led {
+        animation: none;
+        background: #7dff9a;
+        box-shadow: 0 0 10px 3px rgb(125 255 154 / 0.8);
+      }
+      .nb-intro-gate__label {
+        padding-left: 0.32em;
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: 0.32em;
+        text-transform: uppercase;
+      }
+      .nb-intro-gate__hint {
+        margin-top: -9px;
+        font:
+          11px 'IBM Plex Mono',
+          ui-monospace,
+          monospace;
+        letter-spacing: 0.12em;
+        opacity: 0.45;
+      }
+      @keyframes nb-gate-led {
+        50% {
+          opacity: 0.35;
+        }
+      }
+      @keyframes nb-gate-in {
+        from {
+          opacity: 0;
+        }
+      }
+      /* flacher Schirm (Handy quer): Taste kleiner, ohne Hinweiszeile */
+      @media (max-height: 520px) {
+        #nb-boot {
+          gap: 18px;
+        }
+        .nb-boot__power {
+          height: 104px;
+        }
+        .nb-intro-gate {
+          gap: 10px;
+        }
+        .nb-intro-gate__key {
+          width: 62px;
+          height: 62px;
+        }
+        .nb-intro-gate__key svg {
+          width: 27px;
+          height: 27px;
+        }
+        .nb-intro-gate__led {
+          top: 8px;
+        }
+        .nb-intro-gate__label {
+          font-size: 17px;
+        }
+        .nb-intro-gate__hint {
+          display: none;
+        }
+      }
+    </style>
     <link
       href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap"
       rel="stylesheet"
@@ -25,6 +288,193 @@
     />
   </head>
   <body>
+    <div id="nb-boot" role="status" aria-label="Nervbox lädt">
+      <div class="nb-boot__lcd">
+        <div class="nb-boot__glass">
+          <div class="nb-boot__top"><span>NERVBOX</span><span id="nb-boot-pct">0%</span></div>
+          <div class="nb-boot__text">
+            <span id="nb-boot-text">LADE PROGRAMM …</span><i class="nb-boot__cur"></i>
+          </div>
+          <div class="nb-boot__bar"><i id="nb-boot-fill"></i></div>
+        </div>
+      </div>
+      <div class="nb-boot__power">
+        <button
+          type="button"
+          class="nb-intro-gate"
+          id="nb-boot-gate"
+          hidden
+          aria-label="Nervbox einschalten"
+        >
+          <span class="nb-intro-gate__key">
+            <span class="nb-intro-gate__led"></span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3v9" />
+              <path d="M6.3 6.8a8 8 0 1 0 11.4 0" />
+            </svg>
+          </span>
+          <span class="nb-intro-gate__label">Nervbox einschalten</span>
+          <span class="nb-intro-gate__hint">Klick oder Taste · mit Ton</span>
+        </button>
+      </div>
+    </div>
+    <script>
+      // Ladeanzeige: Fortschritt 0…1. Bis die App startet, zählen die geladenen Skript-Bytes
+      // (Anteil PROG); danach meldet die App über nbBoot.set(erledigt, nächste Marke, Text).
+      // Zwischen zwei Meldungen kriecht der Balken langsam weiter, nie über die nächste Marke.
+      (function () {
+        var d = document;
+        var root = d.getElementById('nb-boot');
+        var fill = d.getElementById('nb-boot-fill');
+        var pct = d.getElementById('nb-boot-pct');
+        var text = d.getElementById('nb-boot-text');
+        var gate = d.getElementById('nb-boot-gate');
+        var KEY = 'nervbox-boot-bytes';
+        var PROG = 0.3;
+        var SEG = 12;
+        var shown = 0;
+        var target = 0;
+        var limit = PROG;
+        var since = performance.now();
+        var last = since;
+        var bytes = 0;
+        var progBytes = 0;
+        var expect = 330000;
+        var app = false;
+        var gone = false;
+        var failed = false;
+        var onPower = null;
+        var drawnPct = -1;
+        var drawnSeg = -1;
+        try {
+          expect = +localStorage.getItem(KEY) || expect;
+        } catch (e) {
+          /* privater Modus */
+        }
+        function aim(value, next) {
+          if (value > target) {
+            target = value;
+            since = performance.now();
+          }
+          limit = Math.max(target, next);
+        }
+        try {
+          new PerformanceObserver(function (list) {
+            list.getEntries().forEach(function (e) {
+              if (/\.js(\?|$)/.test(e.name)) bytes += e.encodedBodySize || 0;
+            });
+            if (!app) aim(PROG * Math.min(0.94, bytes / expect), PROG);
+          }).observe({ type: 'resource', buffered: true });
+        } catch (e) {
+          /* alter Browser: nur das Kriechen */
+        }
+        function draw() {
+          var p = Math.round(shown * 100);
+          if (p !== drawnPct) {
+            drawnPct = p;
+            pct.textContent = p + '%';
+          }
+          var total = Math.floor(fill.parentNode.clientWidth / SEG) || 30;
+          var seg = Math.round(shown * total);
+          if (seg !== drawnSeg) {
+            drawnSeg = seg;
+            fill.style.width = seg * SEG + 'px';
+          }
+        }
+        function frame(now) {
+          if (gone) return;
+          var dt = Math.min(0.1, (now - last) / 1000) || 0.016;
+          last = now;
+          var goal = target + (limit - target) * 0.6 * (1 - Math.exp(-(now - since) / 5000));
+          if (goal > shown) shown += (goal - shown) * (1 - Math.exp(-dt * 14));
+          draw();
+          requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+
+        function power() {
+          var cb = onPower;
+          if (!cb) return;
+          onPower = null;
+          root.classList.remove('nb-boot--gate');
+          gate.classList.add('nb-intro-gate--on');
+          cb(); // noch in der Geste: Die App gibt hier den Ton frei
+        }
+        function onKey(e) {
+          if (
+            !onPower ||
+            e.ctrlKey ||
+            e.metaKey ||
+            e.altKey ||
+            e.key === 'Tab' ||
+            /^F\d+$/.test(e.key)
+          )
+            return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          power();
+        }
+        root.addEventListener('click', function () {
+          if (failed) location.reload();
+          else power();
+        });
+        window.addEventListener('keydown', onKey, true);
+        // Die App kommt gar nicht erst hoch (Skript fehlt, Fehler beim Start): nicht ewig „laden“
+        function onError() {
+          if (app || gone) return;
+          failed = true;
+          text.textContent = 'FEHLER · KLICK LÄDT NEU';
+          root.classList.add('nb-boot--gate');
+        }
+        window.addEventListener('error', onError, true);
+
+        window.nbBoot = {
+          /** Zeitpunkt, zu dem die Anzeige stand (ms seit Navigationsbeginn) */
+          t0: since,
+          /**
+           * erledigter Anteil 0…1, Anteil nach dem laufenden Schritt, Text im LCD.
+           * `now`: ohne Gleiten anzeigen (gleich blockiert die App kurz, der Balken stünde sonst falsch)
+           */
+          set: function (value, next, label, now) {
+            if (!app) {
+              app = true;
+              progBytes = bytes;
+            }
+            aim(value, next);
+            if (label) text.textContent = label;
+            if (now && target > shown) {
+              shown = target;
+              draw();
+            }
+          },
+          /** Einschalt-Taste zeigen; cb läuft im Klick bzw. Tastendruck */
+          gate: function (cb) {
+            onPower = cb;
+            gate.hidden = false;
+            root.classList.add('nb-boot--gate');
+          },
+          /** Anzeige ausblenden und entfernen */
+          done: function () {
+            if (gone) return;
+            gone = true;
+            shown = 1;
+            draw();
+            onPower = null;
+            window.removeEventListener('keydown', onKey, true);
+            window.removeEventListener('error', onError, true);
+            try {
+              if (progBytes) localStorage.setItem(KEY, String(progBytes));
+            } catch (e) {
+              /* privater Modus */
+            }
+            root.classList.add('nb-boot--out');
+            setTimeout(function () {
+              root.remove();
+            }, 320);
+          },
+        };
+      })();
+    </script>
     <app-root></app-root>
   </body>
 </html>

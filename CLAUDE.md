@@ -17,6 +17,7 @@ parent/
 │   ├── nervbox-player/         # Angular 22 Player
 │   │   └── src/app/
 │   │       ├── components/     # UI Components
+│   │       ├── mixer/          # Mixer-Gerät (zweites Gerät auf dem Tisch, lazy geladen)
 │   │       └── core/services/  # API, Auth, SignalR
 │   ├── Release/                # Build Output
 │   ├── pi-setup/               # Pi Deployment Setup
@@ -24,9 +25,12 @@ parent/
 │   ├── deploy.ps1 / .bat       # Deployment auf den Pi (Windows)
 │   └── start-dev.ps1 / .bat    # Lokaler Dev-Server (Windows)
 │
-├── nervbox-mixer/              ← SEPARATES REPO (github.com/ingel81/nervbox-mixer)
+├── instruments/                ← Nicht versioniert (~55MB, 222 One-Shots für den Mixer)
 └── sounds/                     ← Nicht versioniert (~235MB, 658 MP3s)
 ```
+
+Das frühere Repo `nervbox-mixer` (eigene Mixer-App) ist abgelöst und wird weder für Dev noch für Deploy
+gebraucht: Der Mixer ist ein Gerät im Player.
 
 ## Dokumentation
 
@@ -43,7 +47,7 @@ parent/
 |------|-------|
 | Backend | .NET 11, ASP.NET Core, EF Core 11, SQLite, SignalR |
 | Player | Angular 22, Standalone, Signals, Material |
-| Mixer | Angular 22, Standalone (separates Repo) |
+| Mixer | Teil des Players (`src/app/mixer/`), Web Audio nativ, lazy Chunk |
 | Pi Audio | mpg123 |
 | Auth | JWT (14 Tage) |
 
@@ -53,6 +57,7 @@ parent/
 GET  /api/sound                    # Alle Sounds
 GET  /api/sound/{hash}/play        # Sound abspielen (Pi lokal)
 GET  /api/sound/{hash}/file        # Sound-Datei streamen (Browser)
+POST /api/sound/upload             # Sound hochladen (≤ 200 MB; Tag "remixes" → Chat-Bon "NEUER REMIX")
 GET  /api/sound/statistics/*       # Top Sounds/Users
 POST /api/users/auth/login         # Login → JWT
 POST /api/users/auth/register      # Register (1x pro IP)
@@ -62,13 +67,17 @@ GET  /api/chat                     # Chat Historie
 SignalR Hubs:
   /ws/soundHub                     # Sound Events (Play, Stop)
   /ws/chatHub                      # Chat Messages
+
+Statisch:
+  /instruments/...                 # Instrumente des Mixers (Dev: ../instruments, Pi: wwwroot/instruments)
+  /mixer, /mixer/*                 # alte Mixer-App: 302 auf /?view=mixer (Query sounds= bleibt)
 ```
 
 ## Befehle
 
 ```powershell
 # Entwicklung (Windows, PowerShell 7 - kein WSL/Git Bash nötig)
-.\start-dev.ps1 start            # Alles starten (Backend:4710, Player:4711, Mixer:4712), Strg+C stoppt
+.\start-dev.ps1 start            # Alles starten (Backend:4710, Player:4711), Strg+C stoppt
 .\start-dev.ps1 start -NoLogs    # Im Hintergrund
 .\start-dev.ps1 stop             # Stoppen (nur eigene Prozesse)
 .\start-dev.ps1 status           # Status prüfen
@@ -101,9 +110,9 @@ Lokal spielt der Sound im **Browser** (`PlaybackMode: Browser` in `appsettings.D
 ## URLs (Production)
 
 ```
-http://PI_IP/           # Player
-http://PI_IP/mixer/     # Mixer
-http://PI_IP/api/       # API
+http://PI_IP/             # Player (Nervbox)
+http://PI_IP/?view=mixer  # Mixer (zweites Gerät im Player; /mixer leitet hierher um)
+http://PI_IP/api/         # API
 ```
 
 ## Gitignored (Secrets)
@@ -116,6 +125,7 @@ http://PI_IP/api/       # API
 
 - **DB + Sounds dürfen niemals verloren gehen.** Sie werden nur beim ersten Deployment übertragen; Deploy löscht nichts auf dem Pi. Vor riskanten Schritten Backup (siehe docs/DEPLOYMENT.md)
 - Lokale, nicht versionierte Notizen: `CLAUDE.local.md`
-- **Mixer** muss als Sibling-Repo ausgecheckt sein (`../nervbox-mixer`)
-- **Player** läuft auf `/`, **Mixer** auf `/mixer/`
+- **Mixer** ist ein Gerät im Player (`/?view=mixer`); kein Sibling-Repo, kein eigener Dev-Server mehr.
+  Seine Instrumente liegen in `../instruments` (Dev) bzw. `wwwroot/instruments` (Pi, `deploy.ps1`)
+- **Mixer spielt nur im Browser** – auf der Box (Pi-Lautsprecher) spielen ausschließlich die Nervbox-Pads
 - **Environment**: `environment.prod.ts` nutzt relative URLs (`/api`)

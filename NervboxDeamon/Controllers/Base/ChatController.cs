@@ -86,8 +86,11 @@ namespace NervboxDeamon.Controllers.Base
           Message = m.Message,
           MessageType = m.MessageType == ChatMessageType.Gif ? "gif"
                       : m.MessageType == ChatMessageType.ShekelTransaction ? "shekel-transaction"
+                      : m.MessageType == ChatMessageType.Remix ? "remix"
                       : "text",
-          GifUrl = m.GifUrl,
+          // remix receipts keep their sound hash in the gif_url column (see ChatMessageType.Remix)
+          GifUrl = m.MessageType == ChatMessageType.Remix ? null : m.GifUrl,
+          SoundHash = m.MessageType == ChatMessageType.Remix ? m.GifUrl : null,
           CreatedAt = m.CreatedAt
         })
         .ToList();
@@ -108,6 +111,8 @@ namespace NervboxDeamon.Controllers.Base
     public string Message { get; set; }
     public string MessageType { get; set; }
     public string GifUrl { get; set; }
+    /// <summary>Only for MessageType "remix": hash of the uploaded sound (play button on the receipt).</summary>
+    public string SoundHash { get; set; }
     public DateTime CreatedAt { get; set; }
   }
 }

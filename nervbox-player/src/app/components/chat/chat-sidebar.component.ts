@@ -4,6 +4,7 @@ import {
   OnInit,
   signal,
   computed,
+  output,
   ElementRef,
   ViewChild,
   AfterViewChecked,
@@ -20,11 +21,28 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { SignalRService, ChatMessage } from '../../core/services/signalr.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ApiService } from '../../core/services/api.service';
+import { BootService } from '../../core/services/boot.service';
 import { GifPickerComponent } from './gif-picker.component';
 import { UserAvatarComponent } from '../shared/user-avatar/user-avatar.component';
 import { UserCacheService } from '../../core/services/user-cache.service';
+import { SoundService } from '../../core/services/sound.service';
 
 type ChatTab = 'chat' | 'activity';
+
+/** Bon „NEUER REMIX“: was der Drucker zum Sound weiß */
+interface RemixBon {
+  hash: string;
+  name: string;
+  /** Länge „m:ss“, sobald der Sound in der Liste steht */
+  length: string;
+  /** abspielbar (deaktivierte oder gelöschte Sounds nicht) */
+  playable: boolean;
+  /** Hinweis statt der Länge, wenn nicht abspielbar */
+  note: string;
+}
+
+/** Präfix der Bon-Nachricht (Backend, SoundController) – lesbar auch für ältere Clients */
+const REMIX_PREFIX = /^NEUER REMIX:\s*/;
 
 @Component({
   selector: 'app-chat-sidebar',
@@ -120,38 +138,75 @@ type ChatTab = 'chat' | 'activity';
                 </button>
               }
               @for (msg of chatMessages(); track msg.id || $index) {
-                <div
-                  [class]="
-                    msg.userId === auth.currentUser()?.id
-                      ? 'nk-printer__msg nk-printer__msg--own'
-                      : 'nk-printer__msg'
-                  "
-                >
-                  <span class="nk-printer__meta">
-                    <app-user-avatar class="chat-av" [userId]="msg.userId" size="xs" />
-                    <span class="nk-printer__user">{{
-                      msg.userId === auth.currentUser()?.id ? 'Du' : msg.username
-                    }}</span>
-                    <span class="nk-printer__time">{{ formatTime(msg.createdAt) }}</span>
-                  </span>
-                  @if (msg.messageType === 'gif' && msg.gifUrl) {
-                    <span class="nk-printer__gif chat-gif">
-                      @if (brokenGifs().has(msg.gifUrl)) {
-                        <span class="chat-gif-gone">GIF nicht mehr verfügbar</span>
-                      } @else {
-                        <img
-                          [src]="msg.gifUrl"
-                          alt="GIF"
-                          loading="lazy"
-                          (error)="onGifError(msg.gifUrl)"
-                        />
-                      }
-                      <span class="nk-printer__gif-tag">GIF</span>
+                @if (remixOf(msg); as bon) {
+                  <!-- Bon: neuer Remix aus dem Mixer, mit Abspiel-Knopf -->
+                  <div class="nk-printer__msg nk-printer__bon">
+                    <span class="nk-printer__bon-head">*** NEUER REMIX ***</span>
+                    <span class="nk-printer__meta">
+                      <app-user-avatar class="chat-av" [userId]="msg.userId" size="xs" />
+                      <span class="nk-printer__user"
+                        >von
+                        {{ msg.userId === auth.currentUser()?.id ? 'dir' : msg.username }}</span
+                      >
+                      <span class="nk-printer__time">{{ formatTime(msg.createdAt) }}</span>
                     </span>
-                  } @else {
-                    <span class="nk-printer__text">{{ msg.message }}</span>
-                  }
-                </div>
+                    <button
+                      type="button"
+                      class="nk-printer__play"
+                      [disabled]="!bon.playable"
+                      [attr.aria-label]="'Remix „' + bon.name + '“ auf der Box abspielen'"
+                      (click)="playSound.emit(bon.hash)"
+                    >
+                      <svg
+                        class="nk-printer__play-icon"
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path d="M6 4l14 8-14 8z" fill="currentColor"></path>
+                      </svg>
+                      <span class="nk-printer__play-name">{{ bon.name }}</span>
+                      <span class="nk-printer__play-len">{{ bon.playable ? bon.length : '' }}</span>
+                    </button>
+                    <span class="nk-printer__bon-foot">{{
+                      bon.playable ? 'Antippen spielt auf der Box' : bon.note
+                    }}</span>
+                  </div>
+                } @else {
+                  <div
+                    [class]="
+                      msg.userId === auth.currentUser()?.id
+                        ? 'nk-printer__msg nk-printer__msg--own'
+                        : 'nk-printer__msg'
+                    "
+                  >
+                    <span class="nk-printer__meta">
+                      <app-user-avatar class="chat-av" [userId]="msg.userId" size="xs" />
+                      <span class="nk-printer__user">{{
+                        msg.userId === auth.currentUser()?.id ? 'Du' : msg.username
+                      }}</span>
+                      <span class="nk-printer__time">{{ formatTime(msg.createdAt) }}</span>
+                    </span>
+                    @if (msg.messageType === 'gif' && msg.gifUrl) {
+                      <span class="nk-printer__gif chat-gif">
+                        @if (brokenGifs().has(msg.gifUrl)) {
+                          <span class="chat-gif-gone">GIF nicht mehr verfügbar</span>
+                        } @else if (boot.images()) {
+                          <img
+                            [src]="msg.gifUrl"
+                            alt="GIF"
+                            loading="lazy"
+                            (error)="onGifError(msg.gifUrl)"
+                          />
+                        }
+                        <span class="nk-printer__gif-tag">GIF</span>
+                      </span>
+                    } @else {
+                      <span class="nk-printer__text">{{ msg.message }}</span>
+                    }
+                  </div>
+                }
               }
               @if (!chatMessages().length) {
                 <span class="nk-printer__text chat-empty">Noch keine Chat-Nachrichten</span>
@@ -335,8 +390,14 @@ type ChatTab = 'chat' | 'activity';
 export class ChatSidebarComponent implements OnInit, AfterViewChecked {
   readonly signalR = inject(SignalRService);
   readonly auth = inject(AuthService);
+  /** GIFs laden erst, wenn die App fertig geladen ist (sie nähmen den Bundles die Bandbreite) */
+  readonly boot = inject(BootService);
   private readonly api = inject(ApiService);
   private readonly userCache = inject(UserCacheService);
+  private readonly soundService = inject(SoundService);
+
+  /** Abspiel-Knopf am Remix-Bon: Hash des Sounds (die Shell spielt wie bei einem Pad-Klick) */
+  readonly playSound = output<string>();
 
   @ViewChild('messagesContainer') messagesContainer?: ElementRef;
   @ViewChild('activityContainer') activityContainer?: ElementRef;
@@ -502,6 +563,33 @@ export class ChatSidebarComponent implements OnInit, AfterViewChecked {
       // Keep focus on input
       setTimeout(() => this.messageInput?.nativeElement?.focus(), 0);
     }
+  }
+
+  /** Remix-Bon zu einer Nachricht (sonst null): Name und Länge kommen aus der Sound-Liste. */
+  remixOf(msg: ChatMessage): RemixBon | null {
+    if (msg.messageType !== 'remix' || !msg.soundHash) return null;
+    const sounds = this.soundService.sounds();
+    const sound = sounds.find((s) => s.hash === msg.soundHash);
+    const name = sound?.name ?? msg.message.replace(REMIX_PREFIX, '');
+    if (sound) {
+      const total = Math.max(1, Math.round(sound.durationMs / 1000));
+      return {
+        hash: sound.hash,
+        name,
+        length: `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`,
+        playable: sound.enabled,
+        note: 'Sound ist deaktiviert',
+      };
+    }
+    // Frischer Bon: Die Liste wird gerade nachgeladen. Älter und unbekannt = gelöscht.
+    const fresh = Date.now() - new Date(msg.createdAt).getTime() < 30_000;
+    return {
+      hash: msg.soundHash,
+      name,
+      length: '',
+      playable: fresh || sounds.length === 0,
+      note: 'Nicht mehr auf der Box',
+    };
   }
 
   formatTime(dateStr: string): string {

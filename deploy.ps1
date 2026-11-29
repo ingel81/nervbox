@@ -1,12 +1,18 @@
 #Requires -Version 7
 <#
 .SYNOPSIS
-    Nervbox Deployment - baut Backend, Mixer und Player und deployed auf den Raspberry Pi.
+    Nervbox Deployment - baut Backend und Player und deployed auf den Raspberry Pi.
 
 .DESCRIPTION
     Nutzt nur Windows-Bordmittel (ssh.exe, scp.exe, tar.exe) - kein WSL, kein Git Bash.
     Login per SSH-Key (PI_SSH_KEY in deploy.conf).
     Die Uebertragung ueberschreibt Dateien auf dem Pi, loescht dort aber nichts.
+
+    Der Mixer ist ein Geraet im Player (/?view=mixer) und wird mit ihm gebaut - das Repo
+    nervbox-mixer wird nicht mehr gebraucht. Seine Instrumente (../instruments, ~55 MB) liegen auf
+    dem Pi unter wwwroot/instruments und werden nur beim ersten Mal uebertragen
+    (bzw. mit -ForceInstruments). Ein Bestand der frueheren Mixer-App
+    (wwwroot/mixer/assets/instruments) wird auf dem Pi dorthin verschoben statt neu hochgeladen.
 
 .EXAMPLE
     .\deploy.ps1
@@ -70,7 +76,6 @@ $SshOpts    = @('-i', $PiKey, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyCheckin
 $ReleasePath     = Join-Path $ScriptDir 'Release'
 $SoundsPath      = [IO.Path]::GetFullPath((Join-Path $ScriptDir ($Conf.LOCAL_SOUNDS_PATH ?? '../sounds')))
 $InstrumentsPath = [IO.Path]::GetFullPath((Join-Path $ScriptDir '../instruments'))
-$MixerPath       = [IO.Path]::GetFullPath((Join-Path $ScriptDir '../nervbox-mixer'))
 $PlayerPath      = Join-Path $ScriptDir 'nervbox-player'
 
 # ============================================
@@ -142,7 +147,7 @@ if (-not $SkipBuild) {
     # ============================================
     # 1. CLEAN BUILD - Backend
     # ============================================
-    Write-Header "1/6 Backend Build (Clean)"
+    Write-Header "1/5 Backend Build (Clean)"
 
     # Wichtige Dateien sichern vor Clean Build
     $backupDir = Join-Path $env:TEMP 'nervbox-deploy-backup'
@@ -168,52 +173,9 @@ if (-not $SkipBuild) {
     Write-Ok "Backend Build komplett"
 
     # ============================================
-    # 2. CLEAN BUILD - nervbox-mixer
+    # 2. CLEAN BUILD - nervbox-player (enthaelt den Mixer)
     # ============================================
-    Write-Header "2/6 nervbox-mixer Build (Clean)"
-    $mixerWww = Join-Path $ReleasePath 'wwwroot/mixer'
-    if (Test-Path $MixerPath) {
-        Push-Location $MixerPath
-        try {
-            Remove-Item -Recurse -Force 'dist', '.angular/cache' -ErrorAction SilentlyContinue
-            Invoke-Native npm.cmd @('ci', '--no-audit', '--no-fund')
-            Invoke-Native npm.cmd @('run', 'build:lan')
-
-            # Instrumente vorher retten, Rest von wwwroot/mixer neu
-            $instrWww = Join-Path $mixerWww 'assets/instruments'
-            $instrTmp = $null
-            if (Test-Path $instrWww) {
-                $instrTmp = Join-Path $env:TEMP "nervbox-instruments-$(Get-Random)"
-                Move-Item $instrWww $instrTmp
-            }
-            Remove-Item -Recurse -Force $mixerWww -ErrorAction SilentlyContinue
-            New-Item -ItemType Directory -Force $mixerWww | Out-Null
-            $dist = if (Test-Path 'dist/nervbox-mixer/browser') { 'dist/nervbox-mixer/browser' } else { 'dist/nervbox-mixer' }
-            Copy-Item "$dist/*" $mixerWww -Recurse -Force
-            if ($instrTmp) {
-                New-Item -ItemType Directory -Force (Split-Path $instrWww) | Out-Null
-                Move-Item $instrTmp $instrWww
-            }
-        }
-        finally { Pop-Location }
-
-        # Instrument-Assets: nur lokal vorbereiten (werden nur beim 1. Deployment uebertragen)
-        $instrWww = Join-Path $mixerWww 'assets/instruments'
-        if (-not (Test-Path $instrWww) -and (Test-Path $InstrumentsPath)) {
-            Write-Host "Kopiere Instrument-Assets lokal (einmalig)..."
-            New-Item -ItemType Directory -Force $instrWww | Out-Null
-            Copy-Item "$InstrumentsPath/*" $instrWww -Recurse -Force
-        }
-        Write-Ok "nervbox-mixer Build komplett"
-    }
-    else {
-        Write-Warn "nervbox-mixer nicht gefunden ($MixerPath), ueberspringe..."
-    }
-
-    # ============================================
-    # 3. CLEAN BUILD - nervbox-player
-    # ============================================
-    Write-Header "3/6 nervbox-player Build (Clean)"
+    Write-Header "2/5 nervbox-player Build (Clean)"
     if (Test-Path $PlayerPath) {
         Push-Location $PlayerPath
         try {
@@ -221,10 +183,13 @@ if (-not $SkipBuild) {
             Invoke-Native npm.cmd @('ci', '--no-audit', '--no-fund')
             Invoke-Native npm.cmd @('run', 'build')
 
-            # Player laeuft auf / -> alte Player-Dateien in wwwroot/ loeschen (mixer/ behalten)
+            # Player laeuft auf / -> alte Player-Dateien in wwwroot/ loeschen
             $www = Join-Path $ReleasePath 'wwwroot'
             New-Item -ItemType Directory -Force $www | Out-Null
             Get-ChildItem $www -File | Remove-Item -Force
+            # Lokaler Rest der frueheren Mixer-App (Build + Kopie der Instrumente): wird nicht mehr gebraucht
+            $oldMixer = Join-Path $www 'mixer'
+            if (Test-Path $oldMixer) { Remove-Item -Recurse -Force $oldMixer }
             $dist = if (Test-Path 'dist/nervbox-player/browser') { 'dist/nervbox-player/browser' } else { 'dist/nervbox-player' }
             Copy-Item "$dist/*" $www -Recurse -Force
         }
@@ -240,36 +205,48 @@ else {
 }
 
 # ============================================
-# 4. Service stoppen
+# 3. Service stoppen
 # ============================================
-Write-Header "4/6 Service stoppen"
+Write-Header "3/5 Service stoppen"
 Invoke-Pi "sudo systemctl stop nervbox 2>/dev/null || true"
 Write-Ok "Service gestoppt"
 
 # ============================================
-# 5. Dateien uebertragen
+# 4. Dateien uebertragen
 # ============================================
-Write-Header "5/6 Dateien uebertragen"
+Write-Header "4/5 Dateien uebertragen"
 
-# Anwendung (ohne DB, Instrumente und dotnet-Zwischenordner linux-arm64)
+# Anwendung (ohne DB, Instrumente, Reste der frueheren Mixer-App und dotnet-Zwischenordner linux-arm64)
 Write-Host "Uebertrage Anwendung..."
-Send-Directory $ReleasePath $PiAppPath -Exclude @('nervbox.db', 'nervbox.db-shm', 'nervbox.db-wal', 'linux-arm64', 'wwwroot/mixer/assets/instruments')
+Send-Directory $ReleasePath $PiAppPath -Exclude @('nervbox.db', 'nervbox.db-shm', 'nervbox.db-wal', 'linux-arm64', 'wwwroot/mixer', 'wwwroot/instruments')
 # Ausfuehrungsrechte setzen (gehen beim Packen unter Windows verloren)
 Invoke-Pi "cd '$PiAppPath' && chmod +x NervboxDeamon createdump *.so"
 Write-Ok "Anwendung uebertragen"
 
-# Instrumente: nur beim ersten Deployment (oder -ForceInstruments)
-$instrLocal = Join-Path $ReleasePath 'wwwroot/mixer/assets/instruments'
-$instrExist = Get-PiOutput "test -d $PiAppPath/wwwroot/mixer/assets/instruments && ls -A $PiAppPath/wwwroot/mixer/assets/instruments | head -1"
+# Instrumente des Mixers (wwwroot/instruments -> /instruments): nur beim ersten Deployment
+# (oder -ForceInstruments). Liegt noch der Bestand der frueheren Mixer-App auf dem Pi, wird er
+# dorthin verschoben - das spart die 55 MB Upload. Geloescht wird nichts.
+$instrNew = "$PiAppPath/wwwroot/instruments"
+$instrOld = "$PiAppPath/wwwroot/mixer/assets/instruments"
+$instrMoved = Get-PiOutput "if [ ! -d '$instrNew' ] && [ -d '$instrOld' ] && ls -A '$instrOld' | grep -q .; then mv '$instrOld' '$instrNew' && echo moved; fi"
+if ($instrMoved -eq 'moved') { Write-Ok "Instrumente auf dem Pi nach wwwroot/instruments verschoben" }
+$instrExist = Get-PiOutput "test -d '$instrNew' && ls -A '$instrNew' | head -1"
 if (-not $instrExist -or $ForceInstruments) {
-    if (Test-Path $instrLocal) {
+    if (Test-Path $InstrumentsPath) {
         if ($instrExist) { Write-Warn "ACHTUNG: Ueberschreibe Instrumente!" } else { Write-Host "Erstes Deployment: Uebertrage Instrumente..." }
-        Send-Directory $instrLocal "$PiAppPath/wwwroot/mixer/assets/instruments"
+        Send-Directory $InstrumentsPath $instrNew
         Write-Ok "Instrumente uebertragen"
+    }
+    else {
+        Write-Warn "Instrumente nicht gefunden ($InstrumentsPath) - die Instrumente-Schublade des Mixers bleibt leer"
     }
 }
 else {
     Write-Ok "Instrumente bleiben erhalten (-ForceInstruments zum Ueberschreiben)"
+}
+# Die fruehere Mixer-App wird nicht mehr ausgeliefert (/mixer leitet auf /?view=mixer um)
+if ((Get-PiOutput "test -d '$PiAppPath/wwwroot/mixer' && echo yes || echo no") -eq 'yes') {
+    Write-Host "Hinweis: $PiAppPath/wwwroot/mixer (alte Mixer-App) wird nicht mehr gebraucht und kann von Hand entfernt werden."
 }
 
 # Sounds: nur beim ersten Deployment (oder -ForceSounds mit Bestaetigung)
@@ -314,9 +291,9 @@ else {
 }
 
 # ============================================
-# 6. Service starten
+# 5. Service starten
 # ============================================
-Write-Header "6/6 Service starten"
+Write-Header "5/5 Service starten"
 Invoke-Pi "sudo systemctl start nervbox"
 Start-Sleep -Seconds 2
 if ((Get-PiOutput "systemctl is-active nervbox") -eq 'active') {

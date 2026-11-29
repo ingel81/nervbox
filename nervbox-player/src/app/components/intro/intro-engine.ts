@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 import { IntroSound } from './intro-sound';
+import { DeckPower } from '../deck3d/deck-power';
 import { DeckRelief } from '../deck3d/deck-relief';
-import { DeckScene, LampInfo, LocalPoint, OrbitPose, lerpPose } from '../deck3d/deck-scene';
+import {
+  DeckScene,
+  DeckUnit,
+  LampInfo,
+  LocalPoint,
+  OrbitPose,
+  lerpPose,
+} from '../deck3d/deck-scene';
 import { makeDustSprite } from '../deck3d/deck-textures';
 import {
   clamp01,
@@ -15,20 +23,31 @@ import {
 } from '../deck3d/deck-util';
 
 /**
- * 3D-Intro „Drop“: Das Gerät fällt aus dem Dunkel auf den Tisch, schaltet sich ein, die Kamera
- * umkreist es flach und steigt dann senkrecht darüber – dort geht die 3D-Szene nahtlos in die
- * echte Oberfläche über (siehe {@link DeckScene}: die Oberseite ist von Anfang an das echte DOM).
+ * 3D-Intro „Drop“: Die Geräte fallen aus dem Dunkel auf den Tisch, schalten sich ein, die Kamera
+ * umkreist sie flach und steigt dann senkrecht über die Nervbox – dort geht die 3D-Szene nahtlos in
+ * die echte Oberfläche über (siehe {@link DeckScene}: die Oberseite ist von Anfang an das echte DOM).
  *
- * Dieses Modul enthält nur den Ablauf (Zeitplan, Flugbahn, Kamera, Einschalt-Licht, Staub, Ton);
- * Szene und Tasten-Relief teilt es sich mit der 3D-Ansicht (components/deck3d).
+ * Zwei Geräte, zwei Schläge: Zuerst fällt die Nervbox, kurz danach ({@link STAGGER}) der Mixer rechts
+ * daneben – beide mit ihrer echten Oberfläche, jedes mit eigenem Aufprall (Ton, Staub, Wackler) und
+ * eigenem Einschalt-Licht. Auf dem Handy fällt nur die Nervbox (der Mixer wäre außerhalb des Bilds).
+ *
+ * Dieses Modul enthält nur den Ablauf (Zeitplan, Flugbahn, Kamera, Staub, Ton); Szene, Tasten-Relief
+ * und Einschalt-Licht teilt es sich mit der 3D-Ansicht (components/deck3d).
+ *
+ * Aufbau und Ablauf sind getrennt: {@link IntroEngine.prepare} baut die Szene (das blockiert kurz –
+ * noch unter der Ladeanzeige), {@link IntroEngine.start} lässt das vorbereitete Intro loslaufen.
  */
 
 // Zeitplan (Sekunden)
 const T_IMPACT = 2.0; // langsamer Anflug: das 3D soll man wahrnehmen
+/** Der Mixer schlägt so viel später auf als die Nervbox */
+const STAGGER = 0.42;
+/** mit zwei Geräten bleibt die Kamera so viel länger unten, bevor sie aufsteigt */
+const LATE = 0.3;
 const T_LIGHT0 = 2.2;
 const LIGHT_SPAN = 0.85;
 const LIGHT_RAMP = 0.16;
-const T_CAM0 = 2.8; // bis hier flache Fahrt ums Gerät, dann Aufstieg
+const T_CAM0 = 2.8; // bis hier flache Fahrt um die Geräte, dann Aufstieg
 const T_CAM1 = 5.05;
 const T_SHADE0 = 3.9;
 const T_SHADE1 = 4.9;
@@ -42,19 +61,9 @@ const T_END_3D = T_CAM1 + 0.1;
 const FOV0 = 34;
 const POLAR0 = THREE.MathUtils.degToRad(61);
 const AZ0 = -0.4;
-
-interface Lightable {
-  el: HTMLElement;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  r: number;
-  /** sichtbarer Ausschnitt (Scroll-Container), sonst null */
-  clip: { x: number; y: number; w: number; h: number } | null;
-  glow: string; // "r,g,b"
-  start: number;
-}
+/** zwei Geräte: Die Kamera zeigt anfangs mehr und schaut zum Mixer hinüber, bis beide liegen */
+const WIDE_PULL = 0.3;
+const WIDE_SHIFT = 0.3;
 
 interface Dust {
   p: THREE.Vector3;
@@ -79,8 +88,18 @@ interface Mote {
 export interface IntroCallbacks {
   onStarted: () => void;
   onDone: () => void;
-  /** Intro endet in der 3D-Ansicht: Szene und Relief gehen an die Ansicht über */
-  onHandover3d?: (scene: DeckScene, relief: DeckRelief) => void;
+  /**
+   * Flaches Ende: Gleich entfällt die Projektion. Die Bühne zeigt vorher nur noch das bediente
+   * Gerät (sonst läge der Mixer für ein Bild im Slot über der Nervbox).
+   */
+  onRest?: () => void;
+  /** Intro endet in der 3D-Ansicht: Szene und Reliefs beider Geräte gehen an die Ansicht über */
+  onHandover3d?: (scene: DeckScene, relief: DeckRelief, mixerRelief: DeckRelief | null) => void;
+  /**
+   * Intro endet flach: Die gebaute Szene (vom DOM gelöst) wird nicht verworfen, sondern für die
+   * Kamerafahrt zum Mixer aufgehoben – der erste Wechsel startet dann ohne Aufbauzeit.
+   */
+  onSceneFree?: (scene: DeckScene) => void;
 }
 
 export interface IntroOptions {
@@ -90,46 +109,58 @@ export interface IntroOptions {
   sound?: IntroSound | null;
 }
 
+/** Schmaler Schirm (Handy): Dort fällt nur die Nervbox – der Mixer wäre außerhalb des Bilds. */
+export function introIsSmall(): boolean {
+  return window.innerWidth < 700;
+}
+
 export class IntroEngine {
   private readonly vw = window.innerWidth;
   private readonly vh = window.innerHeight;
-  private readonly small = this.vw < 700;
+  private readonly small = introIsSmall();
   private readonly endIn3d: boolean;
 
   private scene!: DeckScene;
   private relief!: DeckRelief;
   private poseEnd!: OrbitPose;
+  /** der Mixer als zweites fallendes Gerät (nicht auf dem Handy) */
+  private mixerUnit: DeckUnit | null = null;
+  private relief2: DeckRelief | null = null;
+  /** Kamera, Abblenden und Übergabe kommen um so viel später (zwei Geräte) */
+  private late = 0;
 
-  private shade!: HTMLCanvasElement;
-  private glow!: HTMLCanvasElement;
+  private power!: DeckPower;
+  private power2: DeckPower | null = null;
   private dustCanvas!: HTMLCanvasElement;
   private catcher!: HTMLDivElement;
-  private shadeCtx!: CanvasRenderingContext2D;
-  private glowCtx!: CanvasRenderingContext2D;
   private dustCtx!: CanvasRenderingContext2D;
   private dustSprite!: HTMLCanvasElement;
   private readonly q = this.small ? 0.6 : 0.5; // Auflösung der Licht-Overlays
   private readonly dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-  private lightables: Lightable[] = [];
-  private lastLightScan = -1;
   private dust: Dust[] = [];
   private motes: Mote[] = [];
   private impactDone = false;
+  private impact2Done = false;
 
   private sound: IntroSound | null = null;
   private soundScheduled = false;
 
   private t = 0;
+  private prepared = false;
   private clockRunning = false;
   private last = 0;
   private raf = 0;
+  /** Relief des Mixers nur jedes zweite Bild (zwei Geräte kosten sonst doppelt) */
+  private turn = 0;
   private finishing = false;
   private handedOver = false;
   private disposed = false;
 
   private readonly cam: LocalPoint = { u: 0, v: 0, n: 0 };
   private readonly lamp: LampInfo = { u: 0, v: 0, n: 0, au: 0, av: 0, radius: 1, cos: 1 };
+  private readonly cam2: LocalPoint = { u: 0, v: 0, n: 0 };
+  private readonly lamp2: LampInfo = { u: 0, v: 0, n: 0, au: 0, av: 0, radius: 1, cos: 1 };
   private readonly v3 = new THREE.Vector3();
 
   private readonly onKey = (e: KeyboardEvent) => {
@@ -145,8 +176,12 @@ export class IntroEngine {
     }
   };
 
+  private readonly presetSound: IntroSound | null;
+
   constructor(
     private readonly device: HTMLElement,
+    /** DOM-Oberseite des Mixers (schon geladen und im Slot), sonst fällt nur sein Gehäuse */
+    private readonly mixer: HTMLElement | null,
     private readonly cb: IntroCallbacks,
     opts: IntroOptions = { endIn3d: false },
   ) {
@@ -154,36 +189,67 @@ export class IntroEngine {
     this.presetSound = opts.sound ?? null;
   }
 
-  private readonly presetSound: IntroSound | null;
+  /** die projizierten DOM-Oberseiten */
+  private surfaces(): HTMLElement[] {
+    return this.mixerUnit && this.mixer ? [this.device, this.mixer] : [this.device];
+  }
 
   // ------------------------------------------------------------------ Aufbau
 
-  start(): void {
+  /**
+   * Szene, Relief und Overlays bauen und das erste Bild vorbereiten (Shader). Das blockiert einen
+   * Moment; zu sehen ist danach noch nichts. false: Aufbau gescheitert, das Intro ist beendet
+   * (`onDone` wurde gerufen).
+   */
+  prepare(): boolean {
+    if (this.prepared) return true;
     try {
-      this.scene = new DeckScene(this.device, this.small);
+      // Handy: nur die Nervbox (der Mixer wäre ohnehin außerhalb des Bilds)
+      this.scene = new DeckScene(
+        this.small
+          ? [{ id: 'nervbox', el: this.device }]
+          : [
+              { id: 'nervbox', el: this.device },
+              { id: 'mixer', el: this.mixer },
+            ],
+        this.small,
+      );
+      this.mixerUnit = this.scene.unit('mixer') ?? null;
+      this.late = this.mixerUnit ? LATE : 0;
       this.relief = new DeckRelief(this.device);
+      if (this.mixerUnit && this.mixer) this.relief2 = new DeckRelief(this.mixer);
       this.poseEnd = this.endIn3d ? this.scene.viewPose() : this.scene.topPose();
       this.buildOverlays();
       this.spawnMotes();
     } catch (err) {
       console.warn('[Intro] Setup fehlgeschlagen:', err);
       this.finishNow();
-      return;
+      return false;
     }
     try {
       this.sound = this.presetSound ?? new IntroSound();
     } catch {
       this.sound = null;
     }
-
-    window.addEventListener('keydown', this.onKey, true);
-    window.addEventListener('resize', this.onResize);
-
-    // Erstes Bild vorbereiten (Shader kompilieren), dann sichtbar schalten
+    // Erstes Bild vorbereiten (Shader kompilieren)
     this.update(0);
     this.scene.warmUp();
+    this.prepared = true;
+    return true;
+  }
+
+  /** Das (vorbereitete) Intro sichtbar schalten und loslaufen lassen. */
+  start(): void {
+    if (this.disposed || !this.prepare() || this.disposed) return;
+    window.addEventListener('keydown', this.onKey, true);
+    window.addEventListener('resize', this.onResize);
     document.documentElement.classList.remove('nb-intro-wait');
     this.cb.onStarted();
+    // Fenster seit dem Aufbau anders groß: Die Szene passt nicht mehr – ohne Intro weiter
+    if (this.scene.layoutChanged()) {
+      this.finishNow();
+      return;
+    }
 
     // Debug/Screenshots: localStorage 'nervbox-intro-debug-t' = Sekunde → Standbild
     const freeze = parseFloat(readDebugT() ?? '');
@@ -197,7 +263,7 @@ export class IntroEngine {
       return;
     }
 
-    // Uhr erst starten, wenn der Browser das Gerät einmal gemalt hat
+    // Uhr erst starten, wenn der Browser die Geräte einmal gemalt hat
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         if (this.disposed || this.finishing) return;
@@ -217,29 +283,25 @@ export class IntroEngine {
       c.setAttribute('aria-hidden', 'true');
       return c;
     };
-    const devStyle = (c: HTMLCanvasElement, blend: string, z: number) =>
-      Object.assign(c.style, {
-        position: 'absolute',
-        left: '0',
-        top: '0',
-        width: `${width}px`,
-        height: `${height}px`,
-        zIndex: String(z),
-        pointerEvents: 'none',
-        borderRadius: 'inherit',
-        mixBlendMode: blend,
-      } as Partial<CSSStyleDeclaration>);
-
-    const w = width * this.q;
-    const h = height * this.q;
-    this.shade = mk(w, h);
-    devStyle(this.shade, 'normal', 60);
-    this.glow = mk(w, h);
-    devStyle(this.glow, 'screen', 61);
-    this.device.appendChild(this.shade);
-    this.device.appendChild(this.glow);
-    this.shadeCtx = this.shade.getContext('2d')!;
-    this.glowCtx = this.glow.getContext('2d')!;
+    const fade0 = T_SHADE0 + this.late;
+    const fade1 = T_SHADE1 + this.late;
+    this.power = new DeckPower(
+      this.device,
+      { width, height },
+      { light0: T_LIGHT0, span: LIGHT_SPAN, ramp: LIGHT_RAMP, fade0, fade1 },
+      this.q,
+      (el) => this.relief.offsetOf(el),
+    );
+    if (this.mixerUnit && this.mixer) {
+      // der Mixer schaltet sich nach seinem eigenen Aufprall ein
+      this.power2 = new DeckPower(
+        this.mixer,
+        { width, height },
+        { light0: T_LIGHT0 + STAGGER + 0.05, span: LIGHT_SPAN, ramp: LIGHT_RAMP, fade0, fade1 },
+        this.q,
+        (el) => this.relief2?.offsetOf(el),
+      );
+    }
 
     this.dustCanvas = mk(this.vw * this.dpr, this.vh * this.dpr);
     Object.assign(this.dustCanvas.style, {
@@ -275,6 +337,18 @@ export class IntroEngine {
 
   // ------------------------------------------------------------------ Schleife
 
+  /**
+   * Zeit für Kamera, Abblenden und Übergabe. Mit zwei Geräten ist der Abschnitt zwischen dem ersten
+   * Aufprall und dem Aufstieg der Kamera um `late` gestreckt, alles danach kommt um `late` später.
+   */
+  private warp(t: number): number {
+    const late = this.late;
+    if (!late || t <= T_IMPACT) return t;
+    const end = T_CAM0 + late;
+    if (t >= end) return t - late;
+    return T_IMPACT + ((t - T_IMPACT) * (T_CAM0 - T_IMPACT)) / (end - T_IMPACT);
+  }
+
   private readonly frame = (now: number) => {
     if (this.disposed) return;
     const dt = Math.min(0.066, Math.max(0, (now - this.last) / 1000));
@@ -283,11 +357,12 @@ export class IntroEngine {
     this.update(dt);
     this.scene.render();
     if (!this.finishing) {
-      if (this.endIn3d && this.t >= T_END_3D) {
+      const tc = this.warp(this.t);
+      if (this.endIn3d && tc >= T_END_3D) {
         this.handover3d();
         return;
       }
-      if (!this.endIn3d && this.t >= T_XFADE1 + 0.05) {
+      if (!this.endIn3d && tc >= T_XFADE1 + 0.05) {
         this.handover();
         return;
       }
@@ -297,30 +372,42 @@ export class IntroEngine {
 
   private update(dt: number): void {
     const t = this.t;
+    const tc = this.warp(t);
     const scene = this.scene;
+    const mixer = this.mixerUnit;
+    const t2 = T_IMPACT + STAGGER;
     // Sound erst planen, wenn die Uhr wirklich läuft (sonst kommt der Aufprall
     // um die Dauer des ersten Malens zu früh)
     if (this.sound && this.clockRunning && !this.soundScheduled && t >= -0.05) {
       this.soundScheduled = true;
       this.sound.whoosh(T_IMPACT - t - 0.55, 0.55);
       this.sound.impact(T_IMPACT - t);
+      if (mixer) {
+        // zweites Gerät: leiserer Luftzug, eigener (leichterer) Schlag
+        this.sound.whoosh(t2 - t - 0.4, 0.4, 0.5);
+        this.sound.impact2(t2 - t);
+      }
     }
 
     const lamp = this.lampLevel(t);
-    scene.setLamp(lamp, lamp * (1 - seg(t, T_CAM0 + 0.3, T_SHADE1 - 0.2)));
+    scene.setLamp(lamp, lamp * (1 - seg(tc, T_CAM0 + 0.3, T_SHADE1 - 0.2)));
     scene.setPower(easeInOutSine(seg(t, T_LIGHT0 - 0.05, T_LIGHT0 + 0.35)));
+    if (mixer) {
+      const on = T_LIGHT0 + STAGGER;
+      scene.setPower(easeInOutSine(seg(t, on, on + 0.4)), mixer);
+    }
 
-    this.updateDevice(t);
+    this.updateDevices(t);
     // Schatten: je höher das Gerät, desto weicher und blasser
     const hAbove = Math.max(0, scene.deviceGroup.position.y - scene.rest.y);
     scene.setShadowNear(clamp01(1 - hAbove / 3.5));
-    this.updateCamera(t);
+    this.updateCamera(t, tc);
     scene.applyCssMatrix();
 
     // Tasten-Relief: sinkt vor der Übergabe auf 0 (in der 3D-Ansicht bleibt es stehen)
-    scene.cameraLocal(this.cam);
-    scene.lampLocal(this.lamp);
-    const k = this.endIn3d ? 1 : 1 - easeInOutSine(seg(t, T_RAISE0, T_RAISE1));
+    const k = this.endIn3d ? 1 : 1 - easeInOutSine(seg(tc, T_RAISE0, T_RAISE1));
+    scene.main.cameraLocal(this.cam);
+    scene.main.lampLocal(this.lamp);
     this.relief.setView({
       cu: this.cam.u,
       cv: this.cam.v,
@@ -331,18 +418,44 @@ export class IntroEngine {
       k,
       sheen: clamp01(lamp) * clamp01(this.lamp.cos * 1.3),
     });
+    if (mixer) {
+      mixer.lampLocal(this.lamp2);
+      this.turn ^= 1;
+      // laufende Uhr: nur jedes zweite Bild; Standbild und Endlage immer
+      if (this.relief2 && (dt === 0 || !this.clockRunning || this.turn === 0)) {
+        mixer.cameraLocal(this.cam2);
+        this.relief2.setView({
+          cu: this.cam2.u,
+          cv: this.cam2.v,
+          cn: this.cam2.n,
+          lu: this.lamp2.u,
+          lv: this.lamp2.v,
+          ln: this.lamp2.n,
+          k,
+          sheen: clamp01(lamp) * clamp01(this.lamp2.cos * 1.3),
+        });
+      }
+    }
 
     if (!this.impactDone && t >= T_IMPACT) {
       this.impactDone = true;
-      this.spawnDust();
-      this.kickMotes();
+      this.spawnDust(scene.rest, this.small ? 70 : 130);
+      this.kickMotes(scene.rest, 1);
     }
-    this.drawShade(t, lamp);
-    this.drawGlow(t);
-    this.updateDust(dt, lamp);
+    if (mixer && !this.impact2Done && t >= t2) {
+      this.impact2Done = true;
+      this.spawnDust(mixer.rest, 80);
+      this.kickMotes(mixer.rest, 0.6);
+    }
+    this.power.draw(t, lamp, this.lamp);
+    // Einschalt-Licht des Mixers: im Wechsel mit seinem Relief (jedes zweite Bild)
+    if (this.power2 && (dt === 0 || !this.clockRunning || this.turn === 1)) {
+      this.power2.draw(t, lamp, this.lamp2);
+    }
+    this.updateDust(dt, lamp, tc);
 
     // Übergabe: 3D-Hintergrund blendet aus, echter Schreibtisch erscheint
-    if (!this.endIn3d && t >= T_XFADE0 && scene.canvas.style.opacity !== '0') {
+    if (!this.endIn3d && tc >= T_XFADE0 && scene.canvas.style.opacity !== '0') {
       scene.canvas.style.transition = scene.canvas.style.transition || 'opacity 0.44s ease';
       scene.canvas.style.opacity = '0';
       const root = document.documentElement.classList;
@@ -358,17 +471,42 @@ export class IntroEngine {
     if (t < 0.19) return 0.9;
     if (t < 0.25) return 0.25;
     let l = 0.55 + 0.45 * easeOutCubic(seg(t, 0.25, 0.48));
+    // jeder Aufprall lässt die Lampe flackern (der zweite schwächer)
     if (t > T_IMPACT) {
       const k = t - T_IMPACT;
       l *= 1 - 0.32 * Math.exp(-k * 9) * Math.abs(Math.sin(k * 55));
     }
+    const t2 = T_IMPACT + STAGGER;
+    if (this.mixerUnit && t > t2) {
+      const k = t - t2;
+      l *= 1 - 0.18 * Math.exp(-k * 9) * Math.abs(Math.sin(k * 55));
+    }
     return l;
   }
 
-  private updateDevice(t: number): void {
+  private updateDevices(t: number): void {
     const scene = this.scene;
-    const g = scene.deviceGroup;
-    const rest = scene.rest;
+    const mixer = this.mixerUnit;
+    this.drop(scene.main, t, false);
+    if (!mixer) return;
+    this.drop(mixer, t - STAGGER, true);
+    // Die Nervbox liegt schon, wenn der Mixer aufschlägt – sie spürt den Schlag: kleiner Hüpfer
+    const k = t - (T_IMPACT + STAGGER) - 0.03;
+    if (k > 0) {
+      const g = scene.main.group;
+      g.position.y += 0.022 * Math.exp(-k * 13) * Math.abs(Math.sin(k * 29));
+      g.rotation.z += 0.006 * Math.exp(-k * 12) * Math.sin(k * 33);
+    }
+  }
+
+  /**
+   * Flug und Aufprall eines Geräts. `t` ist seine eigene Zeit (Aufprall bei {@link T_IMPACT}); das
+   * zweite Gerät dreht sich anders herum ein und springt etwas kürzer – man soll zwei Geräte sehen.
+   */
+  private drop(unit: DeckUnit, t: number, second: boolean): void {
+    const scene = this.scene;
+    const g = unit.group;
+    const rest = unit.rest;
     const span = Math.max(scene.DW, scene.DH);
     if (t < T_IMPACT) {
       const u = seg(t, 0, T_IMPACT);
@@ -383,229 +521,70 @@ export class IntroEngine {
       g.position.set(rest.x + offX * (1 - hz), rest.y + fall, rest.z + offZ * (1 - hz));
       const r = easeOutCubic(u);
       g.rotation.set(
-        lerp(0.42, 0.012, r), // Oberseite zur Kamera geneigt
-        lerp(portrait ? 1.3 : 2.35, 0, r),
-        lerp(-0.3, 0.035, easeOutCubic(Math.min(1, u * 1.1))),
+        lerp(second ? 0.5 : 0.42, 0.012, r), // Oberseite zur Kamera geneigt
+        lerp(portrait ? 1.3 : second ? -1.75 : 2.35, 0, r),
+        lerp(second ? 0.32 : -0.3, second ? -0.03 : 0.035, easeOutCubic(Math.min(1, u * 1.1))),
         'XZY',
       );
     } else {
       // Aufprall: kurzer Hüpfer, Kippeln, Setzen
       const k = t - T_IMPACT;
-      const bounce = 0.075 * Math.exp(-k * 10) * Math.abs(Math.sin(k * 24));
+      const bounce =
+        (second ? 0.06 : 0.075) * Math.exp(-k * 10) * Math.abs(Math.sin(k * (second ? 27 : 24)));
       g.position.set(rest.x, rest.y + bounce, rest.z);
       const damp = Math.exp(-k * 11);
-      g.rotation.set(0.012 * damp * Math.cos(k * 31), 0, 0.035 * damp * Math.cos(k * 27), 'XZY');
+      g.rotation.set(
+        0.012 * damp * Math.cos(k * 31),
+        0,
+        (second ? -0.03 : 0.035) * damp * Math.cos(k * 27),
+        'XZY',
+      );
     }
   }
 
-  private updateCamera(t: number): void {
+  private updateCamera(t: number, tc: number): void {
     const scene = this.scene;
-    const cam = scene.camera;
     const portrait = this.vw < this.vh;
-    const p = easeInOutCubic(seg(t, T_CAM0, T_CAM1));
-    const pPolar = easeInOutSine(seg(t, T_CAM0, T_CAM1 - 0.08));
-    // Flache, nahe Einstellung: leichter Push-in beim Anflug, langsame Fahrt ums Gerät
+    const mixer = this.mixerUnit;
+    const p = easeInOutCubic(seg(tc, T_CAM0, T_CAM1));
+    const pPolar = easeInOutSine(seg(tc, T_CAM0, T_CAM1 - 0.08));
+    // Flache, nahe Einstellung: leichter Push-in beim Anflug, langsame Fahrt um die Geräte
     const push = lerp(
       portrait ? 2.5 : 1.7,
       portrait ? 1.65 : 1.2,
-      easeOutCubic(seg(t, 0, T_CAM0 + 0.2)),
+      easeOutCubic(seg(tc, 0, T_CAM0 + 0.2)),
     );
+    // zwei Geräte: weiteres Bild, zum Mixer hin versetzt – bis beide liegen, dann zur Nervbox
+    const wide = mixer ? 1 - easeInOutSine(seg(tc, T_CAM0 - 0.25, T_CAM0 + 0.9)) : 0;
     const hero: OrbitPose = {
       fov: FOV0,
-      polar: lerp(POLAR0 + 0.04, POLAR0 - 0.07, easeInOutSine(seg(t, 0.3, T_CAM0 + 0.7))),
-      az: lerp(AZ0, AZ0 * 0.3, easeInOutSine(seg(t, 0.2, T_CAM0 + 0.6))),
-      hh: (scene.viewH / 2) * push,
-      tx: scene.rest.x * 0.9,
+      polar: lerp(POLAR0 + 0.04, POLAR0 - 0.07, easeInOutSine(seg(tc, 0.3, T_CAM0 + 0.7))),
+      az: lerp(AZ0, AZ0 * 0.3, easeInOutSine(seg(tc, 0.2, T_CAM0 + 0.6))),
+      hh: (scene.viewH / 2) * push * (1 + WIDE_PULL * wide),
+      tx: scene.rest.x * 0.9 + (mixer ? mixer.offsetX * WIDE_SHIFT * wide : 0),
       // Querformat: die Kamera schwenkt mit dem fallenden Gerät nach unten
       tz:
         scene.rest.z +
         scene.DH *
-          (portrait ? 0.04 : lerp(-0.14, 0.2, easeInOutSine(seg(t, 0.1, T_IMPACT + 0.25)))),
+          (portrait ? 0.04 : lerp(-0.14, 0.2, easeInOutSine(seg(tc, 0.1, T_IMPACT + 0.25)))),
     };
     const pose = lerpPose(hero, this.poseEnd, p, pPolar);
     scene.setPose(pose);
 
-    // Kamerawackler beim Aufprall
-    if (t > T_IMPACT && t < T_IMPACT + 0.6) {
-      const k2 = t - T_IMPACT;
-      const dist = pose.hh / Math.tan(THREE.MathUtils.degToRad(pose.fov / 2));
-      const amp = 0.11 * Math.exp(-k2 * 11) * (dist / 12);
-      cam.position.x += amp * Math.sin(k2 * 71);
-      cam.position.y += amp * 1.4 * Math.sin(k2 * 93 + 1.3);
-      cam.position.z += amp * 0.6 * Math.sin(k2 * 57 + 0.4);
-      cam.rotation.z += 0.012 * Math.exp(-k2 * 11) * Math.sin(k2 * 63);
-    }
+    // Kamerawackler bei jedem Aufprall (der zweite schwächer)
+    this.shake(t - T_IMPACT, 1, pose);
+    if (mixer) this.shake(t - T_IMPACT - STAGGER, 0.55, pose);
   }
 
-  // ------------------------------------------------------------------ Licht-Overlays
-
-  /** Elemente, die beim Einschalten nacheinander aufleuchten (Lage im unverzerrten Layout). */
-  private scanLightables(): void {
-    const sel =
-      '.nk-pad, .nk-key, .nk-lcd, .nk-counter, .nk-tag, .nk-channel, .nk-logo, .nk-input, .nk-tabs__tab, .nk-printer, .avatar-initials';
-    const dev = this.device;
-    const els = Array.from(dev.querySelectorAll<HTMLElement>(sel));
-    const { width: W, height: H } = this.scene.rect;
-    const known = new Map(this.lightables.map((l) => [l.el, l]));
-    const out: Lightable[] = [];
-    const prevT = dev.style.transform;
-    dev.style.transform = 'none';
-    const dr = dev.getBoundingClientRect();
-    const clips = new Map<Element, DOMRect>();
-    for (const el of els) {
-      if (el === this.shade || el === this.glow) continue;
-      const b = el.getBoundingClientRect();
-      if (b.width < 6 || b.height < 6) continue;
-      const off = this.relief.offsetOf(el);
-      const x = b.left - dr.left - (off?.ox ?? 0);
-      const y = b.top - dr.top - (off?.oy ?? 0);
-      if (x > W || y > H || x + b.width < 0 || y + b.height < 0) continue;
-      let clip: Lightable['clip'] = null;
-      const sc = el.parentElement?.closest('.grid-scroll, .chat-scroll, .nk-rail');
-      if (sc) {
-        let cr = clips.get(sc);
-        if (!cr) {
-          cr = sc.getBoundingClientRect();
-          clips.set(sc, cr);
-        }
-        if (b.bottom < cr.top || b.top > cr.bottom || b.right < cr.left || b.left > cr.right) {
-          continue;
-        }
-        clip = { x: cr.left - dr.left, y: cr.top - dr.top, w: cr.width, h: cr.height };
-      }
-      const r = { x, y, w: b.width, h: b.height };
-      const prev = known.get(el);
-      if (prev) {
-        Object.assign(prev, r);
-        prev.clip = clip;
-        out.push(prev);
-        continue;
-      }
-      const cs = getComputedStyle(el);
-      let glow = cs.getPropertyValue('--nk-key-glow').trim();
-      if (!glow) {
-        glow =
-          el.classList.contains('nk-lcd') || el.classList.contains('nk-counter')
-            ? '196 236 120'
-            : '255 214 160';
-      }
-      const cx = r.x + r.w / 2;
-      const cy = r.y + r.h / 2;
-      const order = (cx / W) * 0.55 + (cy / H) * 0.45;
-      const rawRad = cs.borderTopLeftRadius;
-      const rad = rawRad.includes('%')
-        ? (Math.min(r.w, r.h) * (parseFloat(rawRad) || 0)) / 100
-        : parseFloat(rawRad) || 4;
-      out.push({
-        el,
-        ...r,
-        clip,
-        r: Math.min(rad, r.w / 2, r.h / 2),
-        glow: glow.replace(/,/g, ' ').split(/\s+/).join(','),
-        start: T_LIGHT0 + order * LIGHT_SPAN + (Math.random() - 0.5) * 0.05,
-      });
-    }
-    dev.style.transform = prevT;
-    this.lightables = out;
-  }
-
-  /** Pfad eines (ggf. angehobenen und beschnittenen) Elements */
-  private lightPath(ctx: CanvasRenderingContext2D, l: Lightable): void {
-    const off = this.relief.offsetOf(l.el);
-    let x = l.x + (off?.ox ?? 0);
-    let y = l.y + (off?.oy ?? 0);
-    let w = l.w;
-    let h = l.h;
-    let r = l.r;
-    const c = l.clip;
-    if (c) {
-      const x1 = Math.min(x + w, c.x + c.w);
-      const y1 = Math.min(y + h, c.y + c.h);
-      const nx = Math.max(x, c.x);
-      const ny = Math.max(y, c.y);
-      if (nx !== x || ny !== y || x1 !== x + w || y1 !== y + h) r = Math.min(r, 2);
-      x = nx;
-      y = ny;
-      w = Math.max(0, x1 - nx);
-      h = Math.max(0, y1 - ny);
-    }
-    ctx.beginPath();
-    if (w > 0 && h > 0) ctx.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
-  }
-
-  /** Ausgeschaltetes Gerät im Licht der Lampe; eingeschaltete Elemente stanzen das „Aus“ weg. */
-  private drawShade(t: number, lampLevel: number): void {
-    const ctx = this.shadeCtx;
-    const q = this.q;
-    const { width: W, height: H } = this.scene.rect;
-    const fadeOut = easeInOutSine(seg(t, T_SHADE0, T_SHADE1));
-    this.shade.style.opacity = String(1 - fadeOut);
-    this.glow.style.opacity = String(1 - fadeOut);
-    if (fadeOut >= 1) return;
-
-    if (t >= T_LIGHT0 - 0.1 && t - this.lastLightScan > 0.15 && t < T_SHADE1) {
-      this.lastLightScan = t;
-      this.scanLightables();
-    }
-
-    ctx.setTransform(q, 0, 0, q, 0, 0);
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.clearRect(0, 0, W, H);
-
-    // Lichtfleck der Lampe dort, wo ihre Achse die Oberseite trifft – dreht sich das Gerät im
-    // Flug von der Lampe weg, wird die Oberseite dunkel wie das 3D-Gehäuse
-    const lamp = this.lamp;
-    const lit = clamp01(lampLevel) * clamp01(lamp.cos * 1.25);
-    const rad = Math.max(lamp.radius * 1.2, Math.hypot(W, H) * 0.5);
-    const grad = ctx.createRadialGradient(lamp.au, lamp.av, 0, lamp.au, lamp.av, rad);
-    const inner = 1 - (1 - 0.5) * lit;
-    const outer = 1 - (1 - 0.86) * lit;
-    grad.addColorStop(0, `rgba(3,2,1,${inner.toFixed(3)})`);
-    grad.addColorStop(0.6, `rgba(3,2,1,${lerp(inner, outer, 0.55).toFixed(3)})`);
-    grad.addColorStop(1, `rgba(3,2,1,${outer.toFixed(3)})`);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, W, H);
-
-    // Eingeschaltete Elemente stanzen das "Aus" weg
-    ctx.globalCompositeOperation = 'destination-out';
-    for (const l of this.lightables) {
-      const p = seg(t, l.start, l.start + LIGHT_RAMP);
-      if (p <= 0) continue;
-      ctx.globalAlpha = easeOutCubic(p);
-      this.lightPath(ctx, l);
-      ctx.fill();
-    }
-    // Gehäuse selbst wird mit der Hintergrundbeleuchtung heller
-    const plate = seg(t, T_LIGHT0 + 0.2, T_LIGHT0 + LIGHT_SPAN + 0.3);
-    if (plate > 0) {
-      ctx.globalAlpha = easeInOutSine(plate) * 0.55;
-      ctx.fillRect(0, 0, W, H);
-    }
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
-  }
-
-  /** Aufleuchten: kurzer Überstrahler in Pad-Farbe (Bloom-Ersatz) */
-  private drawGlow(t: number): void {
-    const ctx = this.glowCtx;
-    const q = this.q;
-    const { width: W, height: H } = this.scene.rect;
-    ctx.setTransform(q, 0, 0, q, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    if (t >= T_SHADE1) return;
-    for (const l of this.lightables) {
-      const k = t - l.start;
-      if (k <= 0 || k > 0.75) continue;
-      const a = k < 0.07 ? k / 0.07 : Math.exp(-(k - 0.07) * 5.2);
-      if (a < 0.01) continue;
-      ctx.shadowColor = `rgba(${l.glow},${(0.9 * a).toFixed(3)})`;
-      ctx.shadowBlur = 26 * q;
-      ctx.fillStyle = `rgba(${l.glow},${(0.32 * a).toFixed(3)})`;
-      this.lightPath(ctx, l);
-      ctx.fill();
-    }
-    ctx.shadowBlur = 0;
-    ctx.shadowColor = 'transparent';
+  private shake(k: number, gain: number, pose: OrbitPose): void {
+    if (k <= 0 || k >= 0.6) return;
+    const cam = this.scene.camera;
+    const dist = pose.hh / Math.tan(THREE.MathUtils.degToRad(pose.fov / 2));
+    const amp = gain * 0.11 * Math.exp(-k * 11) * (dist / 12);
+    cam.position.x += amp * Math.sin(k * 71);
+    cam.position.y += amp * 1.4 * Math.sin(k * 93 + 1.3);
+    cam.position.z += amp * 0.6 * Math.sin(k * 57 + 0.4);
+    cam.rotation.z += gain * 0.012 * Math.exp(-k * 11) * Math.sin(k * 63);
   }
 
   // ------------------------------------------------------------------ Staub
@@ -631,26 +610,24 @@ export class IntroEngine {
     }
   }
 
-  /** Aufprall: Luftstoß wirbelt die schwebenden Körner auf */
-  private kickMotes(): void {
-    const rest = this.scene.rest;
+  /** Aufprall bei `rest`: Luftstoß wirbelt die schwebenden Körner auf */
+  private kickMotes(rest: THREE.Vector3, strength: number): void {
     for (const m of this.motes) {
       const dx = m.p.x - rest.x;
       const dz = m.p.z - rest.z;
       const d = Math.hypot(dx, dz) + 0.5;
-      const f = 2.4 / (1 + d * 0.25);
+      const f = (2.4 * strength) / (1 + d * 0.25);
       m.v.x += (dx / d) * f * 0.5;
       m.v.z += (dz / d) * f * 0.5;
       m.v.y += f * 0.45;
     }
   }
 
-  private spawnDust(): void {
+  /** Staub rund um das Gerät, das bei `rest` aufschlägt */
+  private spawnDust(rest: THREE.Vector3, n: number): void {
     const scene = this.scene;
     const W = scene.DW;
     const H = scene.DH;
-    const rest = scene.rest;
-    const n = this.small ? 70 : 130;
     for (let i = 0; i < n; i++) {
       // Punkt auf dem Umfang
       const per = 2 * (W + H);
@@ -702,7 +679,7 @@ export class IntroEngine {
     }
   }
 
-  private updateDust(dt: number, lampLevel: number): void {
+  private updateDust(dt: number, lampLevel: number, tc: number): void {
     const ctx = this.dustCtx;
     const c = this.dustCanvas;
     const scene = this.scene;
@@ -711,13 +688,13 @@ export class IntroEngine {
     const cam = scene.camera;
     const tanH = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     const pxPerUnitAt1 = this.vh / 2 / tanH;
-    const fade = 1 - seg(this.t, T_SHADE0, T_XFADE0);
+    const fade = 1 - seg(tc, T_SHADE0, T_XFADE0);
     if (fade <= 0) return;
     ctx.globalCompositeOperation = 'source-over';
     const v = this.v3;
 
     // Schwebende Körner im Lichtkegel
-    const moteFade = fade * clamp01(lampLevel) * (1 - seg(this.t, T_CAM0 + 0.5, T_SHADE1));
+    const moteFade = fade * clamp01(lampLevel) * (1 - seg(tc, T_CAM0 + 0.5, T_SHADE1));
     if (moteFade > 0.01) {
       ctx.fillStyle = 'rgb(255,226,178)';
       const drag = Math.exp(-dt * 1.6);
@@ -748,8 +725,9 @@ export class IntroEngine {
     }
 
     if (!this.dust.length) return;
-    // Projizierte Oberseite (für Verdeckung)
-    const quad = scene.faceQuad();
+    // Projizierte Oberseiten (für Verdeckung)
+    const quad = scene.main.faceQuad();
+    const quad2 = this.mixerUnit?.faceQuad() ?? null;
     const alive: Dust[] = [];
     for (const d of this.dust) {
       d.age += dt;
@@ -767,7 +745,12 @@ export class IntroEngine {
       v.copy(d.p).project(cam);
       const sx = ((v.x + 1) / 2) * this.vw;
       const sy = ((1 - v.y) / 2) * this.vh;
-      if (d.p.y < scene.topY - 0.02 && pointInQuad(sx, sy, quad)) continue;
+      if (
+        d.p.y < scene.topY - 0.02 &&
+        (pointInQuad(sx, sy, quad) || (quad2 !== null && pointInQuad(sx, sy, quad2)))
+      ) {
+        continue;
+      }
       const k = d.age / d.life;
       const size = (d.size + d.grow * easeOutCubic(k)) * (pxPerUnitAt1 / depth);
       const a = d.a * (k < 0.12 ? k / 0.12 : 1 - (k - 0.12) / 0.88) * fade;
@@ -787,53 +770,67 @@ export class IntroEngine {
     this.finishing = true;
     cancelAnimationFrame(this.raf);
     // Sofort in Endlage, Overlays weich weg
-    const ds = this.device.style;
-    ds.transition = 'opacity 0.18s ease';
-    ds.opacity = '0';
+    const surfaces = this.surfaces();
+    for (const el of surfaces) {
+      el.style.transition = 'opacity 0.18s ease';
+      el.style.opacity = '0';
+    }
     const c = this.scene?.canvas;
     if (c && !this.endIn3d) c.style.transition = 'opacity 0.3s ease';
     setTimeout(() => {
       if (this.disposed) return;
-      // Endzustand herstellen (Lampe an, Gerät an, Kamera in Endlage)
+      // Endzustand herstellen (Lampe an, Geräte an, Kamera in Endlage)
       this.dust = [];
       this.motes = [];
-      this.t = T_XFADE1 + 1;
+      this.t = T_XFADE1 + this.late + 1;
       this.update(0);
       this.scene.render();
-      this.shade.style.opacity = '0';
-      this.glow.style.opacity = '0';
+      this.power.hide();
+      this.power2?.hide();
       this.dustCanvas.style.opacity = '0';
       if (this.endIn3d) {
-        ds.opacity = '1';
+        for (const el of surfaces) el.style.opacity = '1';
         setTimeout(() => this.handover3d(), 200);
         return;
       }
-      this.relief.flatten();
-      this.scene.clearCssMatrix();
-      ds.opacity = '1';
+      this.release();
+      for (const el of surfaces) el.style.opacity = '1';
       setTimeout(() => this.finishNow(), 460);
     }, 180);
   }
 
-  /** Normale Übergabe: Kamera steht senkrecht, Matrix ist die Identität → Transform entfernen. */
+  /**
+   * Flaches Ende: Die Kamera steht senkrecht über der Nervbox, ihre Matrix ist die Identität. Erst
+   * zeigt die Bühne nur noch das bediente Gerät, dann entfällt die Projektion.
+   */
+  private release(): void {
+    this.cb.onRest?.();
+    this.relief.flatten();
+    this.relief2?.flatten();
+    this.scene.clearCssMatrix();
+  }
+
+  /** Normale Übergabe an die flache Oberfläche. */
   private handover(): void {
     this.finishing = true;
-    this.relief.flatten();
-    this.scene.clearCssMatrix();
+    this.release();
     setTimeout(() => this.finishNow(), 120);
   }
 
-  /** Das Intro bleibt in der Schrägansicht stehen: Szene und Relief an die 3D-Ansicht übergeben. */
+  /** Das Intro bleibt in der Schrägansicht stehen: Szene und Reliefs an die 3D-Ansicht übergeben. */
   private handover3d(): void {
     if (this.disposed) return;
     this.finishing = true;
     this.handedOver = true;
     const scene = this.scene;
     const relief = this.relief;
-    this.device.style.transition = '';
-    this.device.style.opacity = '';
+    const relief2 = this.relief2;
+    for (const el of this.surfaces()) {
+      el.style.transition = '';
+      el.style.opacity = '';
+    }
     this.dispose();
-    this.cb.onHandover3d?.(scene, relief);
+    this.cb.onHandover3d?.(scene, relief, relief2);
     this.cb.onDone();
   }
 
@@ -849,20 +846,34 @@ export class IntroEngine {
     cancelAnimationFrame(this.raf);
     window.removeEventListener('keydown', this.onKey, true);
     window.removeEventListener('resize', this.onResize);
-    this.shade?.remove();
-    this.glow?.remove();
+    this.power?.dispose();
+    this.power2?.dispose();
     this.dustCanvas?.remove();
     this.catcher?.remove();
     if (!this.handedOver) {
+      // erst die Bühne (nur noch das bediente Gerät), dann die Projektion lösen
+      this.cb.onRest?.();
       this.relief?.dispose();
-      this.scene?.dispose();
-      const ds = this.device.style;
-      ds.transform = '';
-      ds.transformOrigin = '';
-      ds.willChange = '';
-      ds.transition = '';
-      ds.opacity = '';
-      ds.visibility = '';
+      this.relief2?.dispose();
+      const scene = this.scene;
+      if (scene && this.cb.onSceneFree && scene.unit('mixer')) {
+        // Szene mit beiden Geräten: aufheben statt abbauen
+        for (const u of scene.units) u.setElement(null);
+        scene.canvas.style.display = 'none';
+        this.cb.onSceneFree(scene);
+      } else {
+        scene?.dispose();
+      }
+      for (const el of [this.device, this.mixer]) {
+        if (!el) continue;
+        const ds = el.style;
+        ds.transform = '';
+        ds.transformOrigin = '';
+        ds.willChange = '';
+        ds.transition = '';
+        ds.opacity = '';
+        ds.visibility = '';
+      }
     }
     this.sound?.dispose();
     this.sound = null;

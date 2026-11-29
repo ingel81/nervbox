@@ -107,13 +107,20 @@ export function liveFilterHz(f: number): { lowpassHz: number; highpassHz: number
  * Impulsantwort des Backend-Halls (ReverbFx: Mono-Send → 4 gedämpfte Kammfilter → 2 Allpässe
  * je Seite), gerendert mit exakt demselben Algorithmus → ConvolverNode klingt wie der Pi.
  * Verzögerungen werden auf die Abtastrate des AudioContext skaliert.
+ *
+ * `combFeedback` und `tailSec` haben als Standard die Werte der Box – so rufen die Pads die
+ * Funktion auf. Nur der Mixer übergibt andere Werte (Hallgröße Raum/Dom, siehe REVERB_ROOMS).
  */
-export function renderReverbImpulse(sampleRate: number): {
+export function renderReverbImpulse(
+  sampleRate: number,
+  combFeedback: number = FX.combFeedback,
+  tailSec: number = FX.reverbTailSec,
+): {
   left: Float32Array<ArrayBuffer>;
   right: Float32Array<ArrayBuffer>;
 } {
   const scale = sampleRate / FX.rate;
-  const n = Math.round(FX.reverbTailSec * sampleRate);
+  const n = Math.round(tailSec * sampleRate);
   const combs = FX.combDelays.map((d) => new Float32Array(Math.max(1, Math.round(d * scale))));
   const combIdx = combs.map(() => 0);
   const combStore = combs.map(() => 0);
@@ -147,7 +154,7 @@ export function renderReverbImpulse(sampleRate: number): {
       const o = b[i];
       const st = o * (1 - FX.combDamp) + combStore[c] * FX.combDamp;
       combStore[c] = st;
-      b[i] = m + st * FX.combFeedback;
+      b[i] = m + st * combFeedback;
       combIdx[c] = i + 1 === b.length ? 0 : i + 1;
       sum += o;
     }
@@ -156,6 +163,17 @@ export function renderReverbImpulse(sampleRate: number): {
   }
   return { left, right };
 }
+
+/**
+ * Hallgrößen des Mixers: 1 = Halle ist genau der Box-Hall. Raum und Dom benutzen denselben
+ * Algorithmus mit kürzerer bzw. längerer Nachhallzeit. Gibt es nur im Browser (Mixer), der
+ * Pi-Mixer kennt nur den Box-Hall.
+ */
+export const REVERB_ROOMS: readonly { combFeedback: number; tailSec: number }[] = [
+  { combFeedback: 0.7, tailSec: 1.0 },
+  { combFeedback: FX.combFeedback, tailSec: FX.reverbTailSec },
+  { combFeedback: 0.92, tailSec: 5.0 },
+];
 
 /**
  * Zeiger-Geste → Live-Parameter. dx/dy = Abstand zum Druckpunkt in px.

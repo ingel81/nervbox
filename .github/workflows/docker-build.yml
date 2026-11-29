@@ -37,19 +37,12 @@ jobs:
 
     steps:
       # -----------------------------------------------------------------------
-      # Checkout repositories
+      # Checkout (the mixer is part of the player - no sibling repo needed anymore)
       # -----------------------------------------------------------------------
       - name: Checkout nervbox (main repo)
         uses: actions/checkout@v7
         with:
           path: nervbox
-
-      - name: Checkout nervbox-mixer (sibling repo)
-        uses: actions/checkout@v7
-        with:
-          repository: ingel81/nervbox-mixer
-          path: nervbox-mixer
-          token: ${{ secrets.GITHUB_TOKEN }}
 
       # -----------------------------------------------------------------------
       # Setup Docker Buildx

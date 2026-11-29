@@ -43,8 +43,9 @@ interface MenuItem {
 
 /**
  * Taschen-Sampler (≤ 768 px): Laufend-Leiste + untere Tastenreihe
- * (Sounds · Chat · Spielhalle · Shop · Mehr). „Mehr“ öffnet eine Rauchglas-Tafel
+ * (Sounds · Chat · Mixer · Spielhalle · Shop · Mehr). „Mehr“ öffnet eine Rauchglas-Tafel
  * mit allen Funktionen, die am Desktop in Funktionstasten und Menüs stecken.
+ * MIXER wechselt zum zweiten Gerät (Vollbild, eigener Rückweg „‹“ am Mixer).
  */
 @Component({
   selector: 'app-mobile-bar',
@@ -173,6 +174,19 @@ interface MenuItem {
           <path d="M4 5h16v11H9l-5 4z"></path></svg
         >CHAT
       </button>
+      <button type="button" class="nk-key" data-tour="mixer-mobile" (click)="pick('mixer')">
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <path [attr.d]="mixerIcon"></path></svg
+        >MIXER
+      </button>
       <button type="button" class="nk-key" [disabled]="!auth.isLoggedIn()" (click)="openGames()">
         <svg
           width="18"
@@ -294,17 +308,28 @@ interface MenuItem {
     }
     .mb-nav {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 9px;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 8px;
       padding: 4px 4px 2px;
     }
     .mb-nav .nk-key {
       height: 46px;
+      min-width: 0;
       flex-direction: column;
       gap: 3px;
-      font-size: 10.5px;
-      letter-spacing: 0.8px;
+      font-size: 10px;
+      letter-spacing: 0.5px;
       padding: 0;
+    }
+    /* schmale Handys: sechs Tasten brauchen engere Schrift */
+    @media (max-width: 400px) {
+      .mb-nav {
+        gap: 7px;
+      }
+      .mb-nav .nk-key {
+        font-size: 9px;
+        letter-spacing: 0.2px;
+      }
     }
     .mb-scrim {
       position: fixed;
@@ -346,10 +371,11 @@ export class MobileBarComponent {
   readonly busy = this.nowPlaying.runningCount;
   readonly isAdmin = computed(() => this.auth.currentUser()?.role === 'admin');
 
+  readonly mixerIcon = 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6';
+
   private readonly I = {
     stats: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
     select: 'M4 6l2 2 3-3M4 13l2 2 3-3M12 7h8M12 14h8',
-    mixer: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
     user: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 3.6-7 8-7s8 3 8 7',
     img: 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5',
     up: 'M12 16V4M7 9l5-5 5 5M4 20h16',
@@ -368,10 +394,7 @@ export class MobileBarComponent {
 
   readonly groups = computed(() => {
     const I = this.I;
-    const nervbox: MenuItem[] = [
-      { action: 'stats', label: 'Statistiken', icon: I.stats },
-      { action: 'mixer', label: 'Mixer', icon: I.mixer },
-    ];
+    const nervbox: MenuItem[] = [{ action: 'stats', label: 'Statistiken', icon: I.stats }];
     const account: MenuItem[] = this.auth.isLoggedIn()
       ? [
           { action: 'profile', label: 'Mein Profil', icon: I.user },

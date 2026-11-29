@@ -1,5 +1,6 @@
 import { Injectable, inject, isDevMode, signal } from '@angular/core';
-import { ApiService } from './api.service';
+import { AUDIO_CTOR, AudioContextService } from '../audio/audio-context.service';
+import { SoundBufferCacheService } from '../audio/sound-buffer-cache';
 import {
   FX,
   LiveParams,
@@ -7,7 +8,6 @@ import {
   effectRate,
   effectTailSec,
   liveFilterHz,
-  renderReverbImpulse,
 } from '../audio/sound-fx';
 
 /** Pegel wie vom Backend-Mixer („mixLevel“): Summe + je Stimme, linear 0…1 */
@@ -40,31 +40,19 @@ interface EngineVoice {
   tailTimer: ReturnType<typeof setTimeout> | null;
 }
 
-const BUFFER_CACHE = 40;
-
 /**
  * Browser-Wiedergabe (PlaybackMode=Browser) mit derselben Signalkette wie der Pi-Mixer:
  * AudioBufferSource (playbackRate = Effekt × Live) → Telefon-Bandpass → Live-Tiefpass → Live-Hochpass
- * → Tremolo → Echo/Hall → Lautheits-Gain → Summen-Limiter (DynamicsCompressor) → Analyser → Ausgang.
- * Parameter: core/audio/sound-fx.ts (= Backend FxParams).
+ * → Tremolo → Echo/Hall → Lautheits-Gain → Pad-Bus → Summen-Limiter (DynamicsCompressor) → Analyser
+ * → Ausgang. Parameter: core/audio/sound-fx.ts (= Backend FxParams).
+ * AudioContext, Limiter und decodierte Dateien teilt sich die Nervbox mit dem Mixer
+ * (core/audio/audio-context.service.ts, sound-buffer-cache.ts).
  */
-/** Web Audio inkl. altem Safari-Präfix; fehlt beides, bleibt die Wiedergabe stumm. */
-const AUDIO_CTOR: typeof AudioContext | undefined =
-  typeof window === 'undefined'
-    ? undefined
-    : (window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext);
-
 @Injectable({ providedIn: 'root' })
 export class AudioEngineService {
-  private readonly api = inject(ApiService);
+  private readonly audio = inject(AudioContextService);
+  private readonly cache = inject(SoundBufferCacheService);
 
-  private ctx: AudioContext | null = null;
-  private master: DynamicsCompressorNode | null = null;
-  private masterMeter: AnalyserNode | null = null;
-  private reverbIr: AudioBuffer | null = null;
-  private readonly buffers = new Map<string, Promise<AudioBuffer>>();
-  private readonly reversed = new Map<string, Promise<AudioBuffer>>();
   private readonly voices = new Map<number, EngineVoice>();
   private readonly pendingLive = new Map<number, LiveParams>();
   private readonly pendingStop = new Set<number>();
@@ -88,9 +76,7 @@ export class AudioEngineService {
 
   /** Im Klick-Handler aufrufen: AudioContext anlegen/fortsetzen (Autoplay-Regeln). */
   unlock(): void {
-    if (!AUDIO_CTOR) return;
-    const ctx = this.ensureContext();
-    if (ctx.state === 'suspended') void ctx.resume();
+    this.audio.unlock();
   }
 
   /** Neue lokale Stimmen-ID, falls das Backend keine liefert (alte API) */
@@ -109,7 +95,7 @@ export class AudioEngineService {
   /** Datei schon laden/decodieren, während die Play-Anfrage läuft */
   prefetch(hash: string, reverse = false): void {
     if (!AUDIO_CTOR) return;
-    void (reverse ? this.reversedBuffer(hash) : this.buffer(hash)).catch(() => undefined);
+    void (reverse ? this.cache.getReversed(hash) : this.cache.get(hash)).catch(() => undefined);
   }
 
   async play(opts: {
@@ -128,8 +114,8 @@ export class AudioEngineService {
     let buffer: AudioBuffer;
     try {
       buffer = await (opts.effect === 'reverse'
-        ? this.reversedBuffer(opts.hash)
-        : this.buffer(opts.hash));
+        ? this.cache.getReversed(opts.hash)
+        : this.cache.get(opts.hash));
     } catch (err) {
       console.warn('Browser audio playback failed:', err);
       this.emitEnded(opts.voiceId, 'error');
@@ -168,78 +154,7 @@ export class AudioEngineService {
   // ------------------------------------------------------------------ intern
 
   private ensureContext(): AudioContext {
-    if (this.ctx) return this.ctx;
-    const ctx = new AUDIO_CTOR!({ latencyHint: 'interactive' });
-    // Summen-Limiter: viele Stimmen werden leiser statt zu übersteuern (Backend: Limiter, -1 dBFS)
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -3;
-    comp.knee.value = 3;
-    comp.ratio.value = 20;
-    comp.attack.value = 0.002;
-    comp.release.value = 0.15;
-    const meter = ctx.createAnalyser();
-    meter.fftSize = 1024;
-    comp.connect(meter);
-    meter.connect(ctx.destination);
-    this.ctx = ctx;
-    this.master = comp;
-    this.masterMeter = meter;
-    return ctx;
-  }
-
-  private buffer(hash: string): Promise<AudioBuffer> {
-    const hit = this.buffers.get(hash);
-    if (hit) {
-      // LRU: ans Ende
-      this.buffers.delete(hash);
-      this.buffers.set(hash, hit);
-      return hit;
-    }
-    const ctx = this.ensureContext();
-    const p = fetch(this.api.getFullUrl(`/sound/${hash}/file`))
-      .then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.arrayBuffer();
-      })
-      .then((data) => ctx.decodeAudioData(data));
-    p.catch(() => this.buffers.delete(hash));
-    this.buffers.set(hash, p);
-    while (this.buffers.size > BUFFER_CACHE) {
-      const first = this.buffers.keys().next().value;
-      if (first === undefined) break;
-      this.buffers.delete(first);
-      this.reversed.delete(first);
-    }
-    return p;
-  }
-
-  /** Rückwärts = komplett decodieren, dann umgedreht abspielen (wie im Backend) */
-  private reversedBuffer(hash: string): Promise<AudioBuffer> {
-    const hit = this.reversed.get(hash);
-    if (hit) return hit;
-    const p = this.buffer(hash).then((src) => {
-      const ctx = this.ensureContext();
-      const out = ctx.createBuffer(src.numberOfChannels, src.length, src.sampleRate);
-      for (let c = 0; c < src.numberOfChannels; c++) {
-        const data = src.getChannelData(c).slice();
-        data.reverse();
-        out.copyToChannel(data, c);
-      }
-      return out;
-    });
-    p.catch(() => this.reversed.delete(hash));
-    this.reversed.set(hash, p);
-    return p;
-  }
-
-  private reverbImpulse(ctx: AudioContext): AudioBuffer {
-    if (this.reverbIr && this.reverbIr.sampleRate === ctx.sampleRate) return this.reverbIr;
-    const { left, right } = renderReverbImpulse(ctx.sampleRate);
-    const ir = ctx.createBuffer(2, left.length, ctx.sampleRate);
-    ir.copyToChannel(left, 0);
-    ir.copyToChannel(right, 1);
-    this.reverbIr = ir;
-    return ir;
+    return this.audio.ensure();
   }
 
   private start(
@@ -326,7 +241,7 @@ export class AudioEngineService {
       const dry = add(new GainNode(ctx, { gain: FX.reverbDry }));
       const send = mono();
       const conv = add(new ConvolverNode(ctx, { disableNormalization: true }));
-      conv.buffer = this.reverbImpulse(ctx);
+      conv.buffer = this.audio.reverbImpulse(ctx);
       const wet = add(new GainNode(ctx, { gain: FX.reverbWet }));
       head.connect(dry);
       dry.connect(out);
@@ -340,7 +255,7 @@ export class AudioEngineService {
 
     const meter = add(new AnalyserNode(ctx, { fftSize: 512 }));
     out.connect(meter);
-    out.connect(this.master!);
+    out.connect(this.audio.padBus);
 
     const v: EngineVoice = {
       id: opts.voiceId,
@@ -377,19 +292,20 @@ export class AudioEngineService {
   }
 
   private applyLive(v: EngineVoice, p: LiveParams, immediate = false): void {
-    if (!this.ctx || !v.src) return;
-    const t = this.ctx.currentTime;
+    const ctx = this.audio.current;
+    if (!ctx || !v.src) return;
+    const t = ctx.currentTime;
     const tc = immediate ? 0.001 : FX.smoothingSec;
     const rate = Math.max(FX.liveRateMin, Math.min(FX.liveRateMax, p.rate));
     const { lowpassHz, highpassHz } = liveFilterHz(p.filter);
     v.src.playbackRate.setTargetAtTime(v.baseRate * rate, t, tc);
-    v.liveLp.frequency.setTargetAtTime(Math.min(lowpassHz, this.ctx.sampleRate * 0.49), t, tc);
+    v.liveLp.frequency.setTargetAtTime(Math.min(lowpassHz, ctx.sampleRate * 0.49), t, tc);
     v.liveHp.frequency.setTargetAtTime(highpassHz, t, tc);
     const d = Math.max(0, Math.min(1, p.wobble));
     if (d > 0 && !v.lfo) {
       // Tremolo: Gain = 1 − d/2 + d/2 · sin(2π · 6 Hz · t)   (Backend identisch)
-      v.lfo = new OscillatorNode(this.ctx, { type: 'sine', frequency: FX.tremoloHz });
-      v.tremDepth = new GainNode(this.ctx, { gain: 0 });
+      v.lfo = new OscillatorNode(ctx, { type: 'sine', frequency: FX.tremoloHz });
+      v.tremDepth = new GainNode(ctx, { gain: 0 });
       v.lfo.connect(v.tremDepth);
       v.tremDepth.connect(v.trem.gain);
       v.lfo.start();
@@ -406,7 +322,7 @@ export class AudioEngineService {
     v.done = true;
     if (v.tailTimer) clearTimeout(v.tailTimer);
     this.voices.delete(v.id);
-    const ctx = this.ctx;
+    const ctx = this.audio.current;
     if (ctx && reason === 'stopped') {
       // 10-ms-Ausblenden wie im Backend – kein Knacks
       const t = ctx.currentTime;
@@ -449,8 +365,8 @@ export class AudioEngineService {
   }
 
   private measure(): void {
-    const meter = this.masterMeter;
-    if (!meter || !this.master) return;
+    const meter = this.audio.masterMeter;
+    if (!meter) return;
     if (!this.meterBuf || this.meterBuf.length !== meter.fftSize) {
       this.meterBuf = new Float32Array(meter.fftSize);
     }
@@ -478,7 +394,7 @@ export class AudioEngineService {
     this.levels.set({
       peak: idle ? 0 : Math.round(peak * 1000) / 1000,
       rms: idle ? 0 : Math.round(Math.sqrt(sq / buf.length) * 1000) / 1000,
-      limiterDb: idle ? 0 : Math.round(-this.master.reduction * 10) / 10,
+      limiterDb: idle ? 0 : Math.round(-this.audio.reduction * 10) / 10,
       voices,
     });
     if (idle && this.meterTimer) {
@@ -502,8 +418,8 @@ export class AudioEngineService {
       live: v.live,
       gain: v.out.gain.value,
       nodeTypes: v.nodes.map((n) => n.constructor.name),
-      ctxState: this.ctx?.state,
-      sampleRate: this.ctx?.sampleRate,
+      ctxState: this.audio.current?.state,
+      sampleRate: this.audio.current?.sampleRate,
     }));
   }
 }

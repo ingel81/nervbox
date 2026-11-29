@@ -12,6 +12,27 @@ export const easeInOutCubic = (x: number): number =>
 export const easeInOutSine = (x: number): number => -(Math.cos(Math.PI * x) - 1) / 2;
 export const smoothstep = (x: number): number => x * x * (3 - 2 * x);
 
+/**
+ * Konvexe Hülle einer Punktmenge (Andrew, monotone Kette), gegen den Uhrzeigersinn im
+ * mathematischen Sinn. Die Eingabe wird dabei sortiert.
+ */
+export function convexHull(pts: [number, number][]): [number, number][] {
+  if (pts.length < 3) return pts;
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: [number, number], a: [number, number], b: [number, number]): number =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list: [number, number][]): [number, number][] => {
+    const out: [number, number][] = [];
+    for (const p of list) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop();
+      out.push(p);
+    }
+    out.pop();
+    return out;
+  };
+  return [...half(pts), ...half([...pts].reverse())];
+}
+
 /** Deterministischer Zufall (gleiches Bild bei jedem Laden) */
 export function rand(seed: number): () => number {
   let s = seed >>> 0;

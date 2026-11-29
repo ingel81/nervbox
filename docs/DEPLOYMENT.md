@@ -5,9 +5,12 @@
 ```
 parent-folder/
 ├── nervbox/          ← Dieses Repo
-├── nervbox-mixer/    ← Muss parallel ausgecheckt sein
+├── instruments/      ← Instrumente des Mixers (222 One-Shots, ~55 MB, nicht im Repo)
 └── sounds/           ← Sound-Dateien (nicht im Repo)
 ```
+
+Das frühere Repo `nervbox-mixer` wird für Entwicklung und Deploy **nicht mehr gebraucht**: Der Mixer ist
+seit 2026-11-29 ein Gerät im Player (`/?view=mixer`, Code unter `nervbox-player/src/app/mixer/`).
 
 ## Plattform
 
@@ -42,7 +45,7 @@ Das Setup-Script:
 Danach SSH-Key hinterlegen (einmalig, fragt nach dem Pi-Passwort):
 
 ```powershell
-type $env:USERPROFILE.sshclaude_agent.pub | ssh user@<PI_IP> "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+type $env:USERPROFILE\.ssh\claude_agent.pub | ssh user@<PI_IP> "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
 ```
 
 Der User auf dem Pi braucht `sudo` ohne Passwort (für `systemctl stop/start nervbox`).
@@ -50,15 +53,27 @@ Der User auf dem Pi braucht `sudo` ohne Passwort (für `systemctl stop/start ner
 ## Deployment
 
 ```powershell
-.deploy.ps1                    # Normal (DB, Sounds, Instrumente nur beim 1. Mal)
-.deploy.ps1 -ForceDb           # DB überschreiben (mit Bestätigung "ja")
-.deploy.ps1 -ForceSounds       # Sounds überschreiben (mit Bestätigung "ja")
-.deploy.ps1 -ForceInstruments  # Mixer-Instrumente überschreiben
-.deploy.ps1 -SkipBuild         # Nur übertragen (vorhandenes Release/)
+.\deploy.ps1                    # Normal (DB, Sounds, Instrumente nur beim 1. Mal)
+.\deploy.ps1 -ForceDb           # DB überschreiben (mit Bestätigung "ja")
+.\deploy.ps1 -ForceSounds       # Sounds überschreiben (mit Bestätigung "ja")
+.\deploy.ps1 -ForceInstruments  # Mixer-Instrumente (../instruments) neu übertragen
+.\deploy.ps1 -SkipBuild         # Nur übertragen (vorhandenes Release/)
 ```
 
-Ablauf: Clean Build Backend (`linux-arm64`, self-contained) → Mixer (`build:lan`) → Player → Service stoppen →
+Ablauf: Clean Build Backend (`linux-arm64`, self-contained) → Player (enthält den Mixer) → Service stoppen →
 Übertragung als tar.gz per `scp` → `chmod +x` → Service starten → Status prüfen.
+
+**Instrumente des Mixers:** liegen auf dem Pi unter `/opt/nervbox/wwwroot/instruments` und werden als
+`/instruments/<bass|drums|synth>/…` ausgeliefert. Sie werden nur beim ersten Mal übertragen (oder mit
+`-ForceInstruments`). Liegt noch der Bestand der früheren Mixer-App auf dem Pi
+(`wwwroot/mixer/assets/instruments`), **verschiebt** `deploy.ps1` ihn einmalig an den neuen Ort (kein
+erneuter Upload). Fehlt der neue Ordner, liefert das Backend ersatzweise aus dem alten aus; die alte
+Adresse `/mixer/assets/instruments/…` bleibt als Alias erhalten.
+
+**Alte Mixer-App:** `/mixer` und `/mixer/*` leiten auf `/?view=mixer` um (Query `sounds=` bleibt
+erhalten), alte Bundles antworten 404. Der Ordner `/opt/nervbox/wwwroot/mixer` wird nicht mehr
+ausgeliefert und nicht mehr übertragen; `deploy.ps1` löscht ihn nicht, weist aber darauf hin – er kann
+von Hand entfernt werden.
 
 **Datenschutz-Regeln (wichtig):**
 - `/opt/nervbox-data` (DB, Sounds, Avatare) wird **nie** angefasst – außer beim allerersten Deploy oder explizit mit `-ForceDb`/`-ForceSounds`.
@@ -81,7 +96,7 @@ Rollback der App: `sudo systemctl stop nervbox && cp -a $B/nervbox-app/. /opt/ne
 
 **Wann ein Backup nötig ist (Regel seit 2026-11-28):** nur wenn ein Schritt die Datenbank verändern kann –
 Backend-Deploys mit neuen EF-Migrationen (`Startup.cs` ruft `Database.Migrate()` bei **jedem** Start auf),
-direkte DB-Eingriffe, die Wirtschafts-Umstellung. Reine Frontend-Deploys (Player/Mixer) brauchen keins.
+direkte DB-Eingriffe, die Wirtschafts-Umstellung. Reine Frontend-Deploys (Player samt Mixer) brauchen keins.
 Einen alten DB-Stand am Ende „einfach zurückspielen“ ist **kein** Ersatz: das verwirft alles seitdem
 (Chats, Plays, Einstellungen).
 
@@ -93,8 +108,9 @@ sqlite3 /opt/nervbox-data/nervbox.db ".backup '$B/nervbox.db'" && sqlite3 $B/ner
 
 ### Nach dem Deploy: neue Version im Browser
 
-Der Player ist eine PWA mit Angular-Service-Worker (cacht nur die App-Hülle; `/api`, `/ws`, `/mixer` und
-Sounddateien nie). Offene Browser bekommen nach einem Deploy die Meldung **„Neue Version der Nervbox
+Der Player ist eine PWA mit Angular-Service-Worker (cacht nur die App-Hülle; `/api`, `/ws`, Sounddateien
+und Instrumente nie). Alte Links auf `/mixer…` beantwortet der Service Worker mit der Player-Hülle; der
+Player schreibt die Adresse selbst auf `/?view=mixer` um. Offene Browser bekommen nach einem Deploy die Meldung **„Neue Version der Nervbox
 verfügbar“** mit „Neu laden“ (`AppUpdateService`: prüft beim Start, alle 5 min und beim Zurückkehren in
 den Tab). Kein Strg+F5 nötig.
 
@@ -113,28 +129,29 @@ LOCAL_SOUNDS_PATH="../sounds"
 ## Lokale Entwicklung
 
 ```powershell
-.start-dev.ps1 start           # Backend + Player + Mixer starten, Live-Logs, Strg+C beendet alles
-.start-dev.ps1 start -NoLogs   # Im Hintergrund laufen lassen
-.start-dev.ps1 status
-.start-dev.ps1 logs
-.start-dev.ps1 stop
+.\start-dev.ps1 start           # Backend + Player starten, Live-Logs, Strg+C beendet alles
+.\start-dev.ps1 start -NoLogs   # Im Hintergrund laufen lassen
+.\start-dev.ps1 status
+.\start-dev.ps1 logs
+.\start-dev.ps1 stop
 ```
 
 | Dienst | Port | Aufruf |
 |--------|------|--------|
-| Backend (Einstieg) | 4710 | http://localhost:4710/ und /mixer/ |
+| Backend (Einstieg) | 4710 | http://localhost:4710/ (Mixer: `/?view=mixer`) |
 | Player (`ng serve`) | 4711 | wird vom Backend nach `/` geproxied |
-| Mixer (`ng serve`) | 4712 | wird vom Backend nach `/mixer` geproxied |
 
-Eigener Port-Block 4710–4712, damit es keine Kollision mit üblichen Dev-Ports (3000, 4200, 5000, 5173, 8080 …) gibt.
+Eigener Port-Block ab 4710, damit es keine Kollision mit üblichen Dev-Ports (3000, 4200, 5000, 5173, 8080 …) gibt.
+Der frühere Mixer-Dev-Server (4712) entfällt; `stop` räumt einen Rest davon noch mit ab.
 Ports zentral in `start-dev.ps1` (`$Ports`); Defaults für `dotnet run` in `appsettings.Development.json` (`Kestrel`, `DevProxy`).
 Auf dem Pi bleibt Kestrel auf 8080 (nftables 80 → 8080).
 
 - **Sound-Wiedergabe im Browser**: `appsettings.Development.json` setzt `"PlaybackMode": "Browser"` (Pi nutzt `Local` = mpg123).
 - Backend wird als Debug nach `Release/` gebaut, nutzt lokale DB `Release/nervbox.db` und Sounds aus `../sounds`.
 - `start` bricht ab, wenn ein Dev-Port belegt ist. `stop` beendet nur eigene Prozesse (Kommandozeile enthält „nervbox“).
-- Logs: `%TEMP%
-ervbox-dev{backend,player,mixer}.log`
+- Instrumente des Mixers: Das Backend liefert `../instruments` direkt als `/instruments/…` aus (fehlt der
+  Ordner, bleibt nur die Instrumente-Schublade leer). `DevProxy:InstrumentsPath` überschreibt den Ort.
+- Logs: `%TEMP%\nervbox-dev\{backend,player}.log`
 
 ## Architektur
 
@@ -171,7 +188,7 @@ ervbox-dev{backend,player,mixer}.log`
 
 ## HTTPS Setup (Let's Encrypt)
 
-HTTPS wird benötigt für das **Recording-Feature** im Mixer (`navigator.mediaDevices` erfordert secure context).
+HTTPS wird benötigt für die **Mikrofon-Aufnahme** im Mixer (`navigator.mediaDevices` erfordert secure context).
 
 ### Voraussetzungen
 - Domain mit A-Record auf die Pi-IP (z.B. `nervbox.sgeht.net → 192.168.0.188`)
@@ -291,7 +308,7 @@ Konfiguriert in `Startup.cs`:
 | URL | Beschreibung |
 |-----|--------------|
 | `https://nervbox.sgeht.net/` | Player (HTTPS) |
-| `https://nervbox.sgeht.net/mixer/` | Mixer mit Recording (HTTPS) |
+| `https://nervbox.sgeht.net/?view=mixer` | Mixer (Gerät im Player; Aufnahme braucht HTTPS). `/mixer` leitet hierher um |
 | `https://nervbox.sgeht.net/api/sound` | API |
 | `http://nervbox.sgeht.net/` | Redirect zu HTTPS |
 

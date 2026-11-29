@@ -6,7 +6,8 @@ import { AuthService } from './auth.service';
 import { AchievementEarnedEvent } from '../models/achievement.model';
 import { VoteUpdateEvent } from '../models/vote.model';
 
-export type ChatMessageType = 'text' | 'gif' | 'shekel-transaction';
+/** 'remix' = Bon „NEUER REMIX“ (Upload mit Tag `remixes`), trägt den Sound in `soundHash` */
+export type ChatMessageType = 'text' | 'gif' | 'shekel-transaction' | 'remix';
 
 export interface ChatMessage {
   id?: number;
@@ -15,6 +16,8 @@ export interface ChatMessage {
   message: string;
   messageType?: ChatMessageType;
   gifUrl?: string;
+  /** nur 'remix': Hash des neuen Sounds (Abspiel-Knopf am Bon) */
+  soundHash?: string | null;
   createdAt: string;
 }
 

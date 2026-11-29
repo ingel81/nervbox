@@ -1,0 +1,3222 @@
+/* ---------------------------------------------------------------------------
+   21 · MIXER: zweites Gerät auf dem Tisch (app/mixer)
+   nk-*  Kit-Bausteine: nk-fader, nk-knob, nk-mode, nk-minikey, nk-tape, nk-clip,
+         nk-track, nk-mod (Steckmodul), nk-bus
+   mx-*  Layout des Mixer-Geräts · mp-* Handy (≤ 768 px, nur EINFACH)
+   Farbsemantik am Mixer:
+     GRÜN        = Band läuft / eingerastet
+     EISBLAU     = Vorhören (liegt noch nicht auf dem Band)
+     ROT         = Aufnahme, Stumm, Löschen
+     LAMPENWEISS = Auswahl (Clips, Lasso, Loop-Bereich) und Primäraktion
+   Relief (components/deck3d/deck-relief.ts, classify()): erhaben sind nk-minikey,
+   nk-bus__item, nk-fader__cap, nk-knob__cap, nk-mode__knob; versenkt nk-tape (Glas),
+   nk-track, mx-rack__bay, mx-ear, nk-mode__switch. Clips liegen unter dem Glas.
+   --------------------------------------------------------------------------- */
+
+/* Wurzel: die Shell projiziert dieses Element wie das Nervbox-Gerät und besitzt seine Lage
+   (Slot, Größe, transform, visibility, inert – siehe _20-view3d.scss). Hier steht NUR das
+   Innenlayout; keine Position, Größe, Margin oder Transition auf der Wurzel. */
+.app-device--mixer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ---------------------------------------------------------------------------
+   Gerät
+   --------------------------------------------------------------------------- */
+.mx-device {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mx-deck {
+  gap: 14px;
+}
+.mx-deck .nk-logo {
+  width: auto;
+  padding-right: 14px;
+}
+.mx-deck .nk-logo__word {
+  font-size: 24px;
+}
+.mx-spacer {
+  flex: 1;
+}
+.mx-deck__tools {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.nk-toolkey--wide {
+  width: 68px;
+}
+.mx-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 10px;
+}
+.mx-center {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ---------------------------------------------------------------------------
+   LCD des Mixers: Zeit · Meldung/Geste
+   --------------------------------------------------------------------------- */
+.mx-lcd {
+  width: 548px;
+}
+.mx-lcd .nk-lcd__cell {
+  cursor: default;
+}
+.mx-lcd__time {
+  width: 132px;
+}
+.mx-lcd__msg {
+  flex: 1;
+  min-width: 0;
+}
+.mx-lcd__top {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.mx-lcd__main {
+  font: 400 28px/25px var(--nk-font-lcd);
+  letter-spacing: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--nk-lcd-ink);
+}
+.mx-lcd__main--big {
+  font-size: 40px;
+  line-height: 29px;
+}
+.mx-lcd__hint {
+  font: 400 20px/18px var(--nk-font-lcd);
+  letter-spacing: 0.8px;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--nk-lcd-ink);
+}
+.mx-lcd__inv {
+  padding: 0 5px;
+  background: var(--nk-lcd-ink);
+  color: #c6d97e;
+}
+.mx-lcd__blink {
+  animation: nk-blink 1.1s steps(2, jump-none) infinite;
+}
+/* Aufnahme: rote Hinterleuchtung (wie „Konto leer“ am Hauptgerät) */
+
+/* ---------------------------------------------------------------------------
+   Kippschalter EINFACH / STUDIO
+   --------------------------------------------------------------------------- */
+.nk-mode {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+.nk-mode__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.nk-mode__opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font: 700 14px/1 var(--nk-font-ui);
+  letter-spacing: 1.3px;
+  color: var(--nk-iv-2);
+  cursor: pointer;
+}
+.nk-mode__opt .nk-led {
+  width: 18px;
+}
+.nk-mode__opt--on {
+  color: #ffffff;
+  text-shadow: 0 0 7px rgb(var(--nk-lamp-rgb) / 0.85);
+}
+.nk-mode__switch {
+  position: relative;
+  width: 62px;
+  height: 30px;
+  flex-shrink: 0;
+  border: 0;
+  padding: 0;
+  border-radius: 15px;
+  cursor: pointer;
+  background: linear-gradient(180deg, #080706, #1d1a16);
+  box-shadow:
+    inset 2px 3px 5px rgb(0 0 0 / 0.9),
+    1px 1px 0 rgb(var(--nk-lamp-rgb) / 0.18),
+    -1px -1px 0 rgb(0 0 0 / 0.4);
+}
+.nk-mode__knob {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 30px;
+  height: 24px;
+  border-radius: 12px;
+  background:
+    repeating-linear-gradient(
+        90deg,
+        rgb(0 0 0 / 0) 0 9px,
+        rgb(0 0 0 / 0.35) 9px 10px,
+        rgb(var(--nk-lamp-rgb) / 0.25) 10px 11px,
+        rgb(0 0 0 / 0) 11px 13px
+      )
+      0 0 / 100% 100%,
+    linear-gradient(160deg, #8c826c, #5b5447);
+  box-shadow:
+    inset 0 1px 0 rgb(var(--nk-lamp-rgb) / 0.35),
+    inset 0 -2px 0 rgb(0 0 0 / 0.3),
+    1px 2px 3px rgb(0 0 0 / 0.8);
+}
+.nk-mode--studio .nk-mode__knob {
+  left: 29px;
+}
+
+/* ---------------------------------------------------------------------------
+   Tasten-Ergänzungen
+   --------------------------------------------------------------------------- */
+.nk-key--xl {
+  height: 54px;
+  padding: 0 16px 2px;
+  font-size: 17px;
+  letter-spacing: 1.2px;
+}
+.nk-key--xl.nk-key--icon {
+  width: 50px;
+  padding: 0 0 2px;
+}
+/* Band läuft: grün durchleuchtete Kappe (wie ein laufendes Pad) */
+.nk-key--live {
+  color: var(--nk-ink);
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.35);
+  background: radial-gradient(
+    ellipse 80% 120% at 50% 60%,
+    var(--nk-own-hot) 0%,
+    var(--nk-own-mid) 60%,
+    var(--nk-own-edge) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.6),
+    inset 0 -3px 0 rgb(0 0 0 / 0.22),
+    0 0 0 1px rgb(var(--nk-own-rgb) / 0.95),
+    0 0 0 3px var(--nk-well),
+    0 0 16px 5px rgb(var(--nk-own-rgb) / 0.42);
+}
+.nk-key--live svg {
+  filter: none;
+}
+/* Vorhören (Taste gehalten): eisblauer Lichtspalt */
+.nk-key--preview {
+  --nk-key-face: var(--nk-cap-on);
+  padding-top: 2px;
+  padding-bottom: 0;
+  color: #ffffff;
+  box-shadow:
+    inset 0 2px 5px rgb(0 0 0 / 0.6),
+    inset 0 -1px 0 rgb(0 0 0 / 0.3),
+    0 0 0 1px rgb(var(--nk-other-rgb) / 0.8),
+    var(--nk-shadow-well),
+    0 0 12px 3px rgb(var(--nk-other-rgb) / 0.35);
+}
+/* Aufnahme läuft: Pilzknopf glüht */
+.nk-key--rec-on {
+  box-shadow:
+    inset 0 2px 1px rgb(255 235 225 / 0.6),
+    inset 0 -4px 6px rgb(0 0 0 / 0.25),
+    0 0 0 1px rgb(255 160 140 / 0.9),
+    var(--nk-shadow-ring),
+    0 0 26px 12px rgb(var(--nk-danger-rgb) / 0.55);
+  background: radial-gradient(circle at 50% 55%, #ff8d80 0%, #e0483c 50%, #a92a22 100%);
+}
+.mx-tk {
+  width: auto;
+}
+.mx-tk--rec {
+  width: 60px;
+}
+.mx-tk--rec .nk-key--round {
+  margin: 2px 0;
+}
+
+/* ---------------------------------------------------------------------------
+   FADER  (liegend; --v = stehend) · Stellung über --nk-fader-pos (0 % … 100 %)
+   --------------------------------------------------------------------------- */
+.nk-fader {
+  --nk-fader-pos: 70%;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  cursor: ew-resize;
+}
+.nk-fader__slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #050403, #1a1712);
+  box-shadow:
+    inset 0 2px 3px rgb(0 0 0 / 0.95),
+    0 1px 0 rgb(var(--nk-lamp-rgb) / 0.2);
+}
+/* Leuchtspur bis zur Kappe */
+.nk-fader__fill {
+  position: absolute;
+  left: 3px;
+  top: 11px;
+  height: 2px;
+  width: calc(var(--nk-fader-pos) - 3px);
+  border-radius: 1px;
+  background: var(--nk-iv);
+  box-shadow: 0 0 6px 1px rgb(var(--nk-lamp-rgb) / 0.7);
+}
+.nk-fader__scale {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 0;
+  height: 5px;
+  background: repeating-linear-gradient(
+    90deg,
+    rgb(255 244 216 / 0.55) 0 1px,
+    transparent 1px calc((100% - 1px) / 10)
+  );
+}
+.nk-fader__cap {
+  position: absolute;
+  left: var(--nk-fader-pos);
+  top: 0;
+  width: 18px;
+  height: 24px;
+  margin-left: -9px;
+  border-radius: 4px;
+  background:
+    linear-gradient(90deg, transparent 0 8px, #fff4d8 8px 10px, transparent 10px),
+    repeating-linear-gradient(
+      90deg,
+      rgb(0 0 0 / 0.32) 0 1px,
+      rgb(var(--nk-lamp-rgb) / 0.2) 1px 2px,
+      transparent 2px 4px
+    ),
+    linear-gradient(160deg, #8c826c, #5b5447);
+  box-shadow:
+    inset 0 1px 0 rgb(var(--nk-lamp-rgb) / 0.4),
+    inset 0 -3px 0 rgb(0 0 0 / 0.35),
+    0 0 0 1px #070605,
+    1px 3px 4px rgb(0 0 0 / 0.8);
+}
+.nk-fader--muted .nk-fader__fill {
+  background: #5a5346;
+  box-shadow: none;
+}
+/* stehend */
+.nk-fader--v {
+  flex: none;
+  width: 40px;
+  height: auto;
+  cursor: ns-resize;
+}
+.nk-fader--v .nk-fader__slot {
+  left: 16px;
+  right: auto;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  height: auto;
+  box-shadow:
+    inset 2px 0 3px rgb(0 0 0 / 0.95),
+    1px 0 0 rgb(var(--nk-lamp-rgb) / 0.2);
+}
+.nk-fader--v .nk-fader__fill {
+  left: 19px;
+  top: auto;
+  bottom: 3px;
+  width: 2px;
+  height: calc(var(--nk-fader-pos) - 3px);
+}
+.nk-fader--v .nk-fader__scale {
+  left: 0;
+  right: auto;
+  top: 3px;
+  bottom: 3px;
+  width: 6px;
+  height: auto;
+  background: repeating-linear-gradient(
+    180deg,
+    rgb(255 244 216 / 0.55) 0 1px,
+    transparent 1px calc((100% - 1px) / 10)
+  );
+}
+.nk-fader--v .nk-fader__cap {
+  left: 3px;
+  top: auto;
+  bottom: var(--nk-fader-pos);
+  width: 34px;
+  height: 22px;
+  margin: 0 0 -11px 0;
+  background:
+    linear-gradient(180deg, transparent 0 10px, #fff4d8 10px 12px, transparent 12px),
+    repeating-linear-gradient(
+      180deg,
+      rgb(0 0 0 / 0.32) 0 1px,
+      rgb(var(--nk-lamp-rgb) / 0.2) 1px 2px,
+      transparent 2px 4px
+    ),
+    linear-gradient(160deg, #8c826c, #5b5447);
+}
+
+/* ---------------------------------------------------------------------------
+   DREHREGLER · Zeiger über --nk-knob-angle (−135° … +135°), Leuchtbogen als SVG
+   --------------------------------------------------------------------------- */
+.nk-knob {
+  --nk-knob-angle: 0deg;
+  flex-shrink: 0;
+  width: 58px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.nk-knob__label {
+  font: 600 9.5px/1 var(--nk-font-ui);
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--nk-iv);
+  text-shadow: var(--nk-glow-text);
+}
+.nk-knob__dial {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  cursor: ns-resize;
+}
+.nk-knob__ring {
+  position: absolute;
+  inset: 0;
+}
+.nk-knob__track {
+  fill: none;
+  stroke: #0a0908;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.nk-knob__arc {
+  fill: none;
+  stroke: var(--nk-iv);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 2.5px rgb(var(--nk-lamp-rgb) / 0.9));
+}
+.nk-knob__cap {
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: conic-gradient(from 200deg, #1f1c18, #5a5448, #151310, #3d382f, #1f1c18);
+  box-shadow:
+    0 0 0 1px #070605,
+    1px 3px 4px rgb(0 0 0 / 0.8),
+    inset 0 1px 0 rgb(var(--nk-lamp-rgb) / 0.3);
+}
+.nk-knob__pointer {
+  position: absolute;
+  left: 22px;
+  top: 10px;
+  width: 2px;
+  height: 9px;
+  border-radius: 1px;
+  background: var(--nk-iv);
+  box-shadow: 0 0 4px rgb(var(--nk-lamp-rgb) / 0.8);
+  transform-origin: 1px 13px;
+  transform: rotate(var(--nk-knob-angle));
+}
+.nk-knob__value {
+  font: 500 10px/1 var(--nk-font-mono);
+  white-space: nowrap;
+  color: var(--nk-iv);
+}
+.nk-knob--sm {
+  width: 30px;
+}
+.nk-knob--sm .nk-knob__dial {
+  width: 26px;
+  height: 26px;
+}
+.nk-knob--sm .nk-knob__cap {
+  inset: 4px;
+}
+.nk-knob--sm .nk-knob__pointer {
+  left: 12px;
+  top: 5px;
+  height: 6px;
+  transform-origin: 1px 8px;
+}
+
+/* ---------------------------------------------------------------------------
+   SPURZUG (Kopf einer Spur): schwarzes Hochglanzmodul wie die Kanalzüge
+   --------------------------------------------------------------------------- */
+.mx-band {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 8px;
+}
+.mx-tracks {
+  width: 196px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+}
+.mx-tracks__corner {
+  height: var(--mx-ruler-h, 30px);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 2px 4px;
+}
+.mx-tracks__list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 0;
+}
+.nk-minikey {
+  flex-shrink: 0;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 5px 1px;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  color: var(--nk-iv);
+  font: 700 12px/1 var(--nk-font-ui);
+  letter-spacing: 0.5px;
+  text-shadow: var(--nk-glow-key);
+  background: var(--nk-face-cap), var(--nk-cap);
+  box-shadow:
+    inset 0 1px 0 rgb(var(--nk-lamp-rgb) / 0.26),
+    inset 0 -2px 0 rgb(0 0 0 / 0.38),
+    0 0 0 1px rgb(var(--nk-lamp-rgb) / 0.22),
+    0 0 0 2.5px var(--nk-well);
+}
+.nk-minikey--mute-on {
+  color: #ffffff;
+  text-shadow: none;
+  background: radial-gradient(ellipse 80% 120% at 50% 60%, #c93a30 0%, #ac2b23 60%, #8a1f19 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 200 190 / 0.4),
+    inset 0 -2px 0 rgb(0 0 0 / 0.3),
+    0 0 0 1px rgb(255 110 95 / 0.6),
+    0 0 0 2.5px var(--nk-well),
+    0 0 10px 2px rgb(var(--nk-danger-rgb) / 0.45);
+}
+.nk-minikey--solo-on {
+  color: var(--nk-ink);
+  text-shadow: none;
+  background: radial-gradient(ellipse 80% 120% at 50% 60%, #fff6df 0%, #eeddb0 60%, #cdb988 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.6),
+    inset 0 -2px 0 rgb(0 0 0 / 0.22),
+    0 0 0 1px rgb(var(--nk-lamp-rgb) / 0.9),
+    0 0 0 2.5px var(--nk-well),
+    0 0 10px 2px rgb(var(--nk-lamp-rgb) / 0.4);
+}
+.nk-minikey--on {
+  color: #ffffff;
+  background: var(--nk-face-cap), var(--nk-cap-on);
+  box-shadow:
+    inset 0 2px 4px rgb(0 0 0 / 0.6),
+    0 0 0 1px rgb(var(--nk-own-rgb) / 0.7),
+    0 0 0 2.5px var(--nk-well);
+}
+.nk-track {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  gap: 9px;
+  padding: 8px 9px 8px 8px;
+  border-radius: 7px;
+  background:
+    linear-gradient(115deg, rgb(255 255 255 / 0.05) 0%, rgb(255 255 255 / 0) 30%),
+    linear-gradient(180deg, #100e0c, #1e1b17);
+  box-shadow:
+    var(--nk-track-ring, inset 0 0 0 0 transparent),
+    inset 2px 2px 5px rgb(0 0 0 / 0.85),
+    1.5px 1.5px 0 rgb(var(--nk-lamp-rgb) / 0.17),
+    -1px -1px 0 rgb(0 0 0 / 0.45);
+}
+.nk-track--target {
+  --nk-track-ring: inset 0 0 0 1.5px var(--nk-iv), inset 0 0 14px rgb(var(--nk-lamp-rgb) / 0.3);
+}
+.nk-track--rec {
+  --nk-track-ring:
+    inset 0 0 0 1.5px var(--nk-danger-lit), inset 0 0 14px rgb(var(--nk-danger-rgb) / 0.35);
+}
+.nk-track__meter {
+  flex-shrink: 0;
+  align-self: stretch;
+  display: flex;
+}
+.nk-track__meter .nk-meter {
+  height: 100%;
+}
+.nk-track__meter .nk-meter__seg {
+  width: 9px;
+  height: auto;
+  flex: 1;
+}
+.nk-track__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+}
+.nk-track__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.nk-track__num {
+  flex-shrink: 0;
+  width: 10px;
+  font: 400 22px/18px var(--nk-font-lcd);
+  color: var(--nk-iv);
+  text-shadow: 0 0 6px rgb(var(--nk-lamp-rgb) / 0.6);
+}
+/* Beschriftungsstreifen, von hinten beleuchtet */
+.nk-track__strip {
+  flex: 1;
+  min-width: 0;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 2px;
+  font: 700 14px/19px var(--nk-font-ui);
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: linear-gradient(180deg, #f6ebcd, #dccfa9);
+  color: var(--nk-ink);
+  box-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 0.25),
+    0 0 8px rgb(var(--nk-lamp-rgb) / 0.3);
+}
+.nk-track--muted .nk-track__strip,
+.nk-track--empty .nk-track__strip {
+  background: #262320;
+  color: var(--nk-iv-3);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.5);
+}
+.nk-track__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.nk-track__cap {
+  font: 600 9px/1 var(--nk-font-mono);
+  letter-spacing: 0.4px;
+  color: var(--nk-iv-2);
+  white-space: nowrap;
+}
+.nk-track__fx {
+  flex-shrink: 0;
+  height: 19px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 2px;
+  cursor: pointer;
+  font: 600 10px/19px var(--nk-font-mono);
+  letter-spacing: 0.4px;
+  background: transparent;
+  color: var(--nk-iv-2);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18);
+}
+.nk-track__fx--on {
+  color: var(--nk-own);
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--nk-own-rgb) / 0.7),
+    0 0 8px rgb(var(--nk-own-rgb) / 0.25);
+}
+.nk-track__fx--sel {
+  color: var(--nk-ink);
+  background: var(--nk-iv);
+  box-shadow: 0 0 8px rgb(var(--nk-lamp-rgb) / 0.6);
+}
+/* kompakt (STUDIO) */
+.nk-track--sm {
+  gap: 7px;
+  padding: 5px 8px 5px 7px;
+}
+.nk-track--sm .nk-track__meter .nk-meter__seg {
+  width: 7px;
+}
+.nk-track--sm .nk-track__strip {
+  height: 17px;
+  font-size: 13px;
+  line-height: 17px;
+}
+.nk-track--sm .nk-track__num {
+  font-size: 20px;
+}
+.nk-track--sm .nk-fader {
+  height: 24px;
+}
+.nk-track--sm .nk-fader__slot {
+  top: 8px;
+}
+.nk-track--sm .nk-fader__cap {
+  top: 1px;
+  height: 22px;
+  width: 16px;
+  margin-left: -8px;
+  background:
+    linear-gradient(90deg, transparent 0 7px, #fff4d8 7px 9px, transparent 9px),
+    repeating-linear-gradient(
+      90deg,
+      rgb(0 0 0 / 0.32) 0 1px,
+      rgb(var(--nk-lamp-rgb) / 0.2) 1px 2px,
+      transparent 2px 4px
+    ),
+    linear-gradient(160deg, #8c826c, #5b5447);
+}
+.nk-track--sm .nk-fader__scale {
+  display: none;
+}
+
+/* ---------------------------------------------------------------------------
+   BAND: Rauchglas-Fenster mit Lineal, Spuren, Leuchtfaden
+   --------------------------------------------------------------------------- */
+.nk-tape {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border-radius: 8px;
+  background: linear-gradient(165deg, #0b0a08 0%, #171512 100%);
+  box-shadow:
+    inset 2px 3px 7px rgb(0 0 0 / 0.95),
+    inset 0 0 0 1px rgb(0 0 0 / 0.8),
+    1.5px 1.5px 0 rgb(var(--nk-lamp-rgb) / 0.22),
+    -1px -1px 0 rgb(0 0 0 / 0.45);
+}
+/* Lampenreflex auf dem Glas (nur oben links, stört die Clips nicht) */
+.nk-tape::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  background: linear-gradient(
+    118deg,
+    rgb(var(--nk-lamp-edge-rgb) / 0.09) 0%,
+    rgb(var(--nk-lamp-edge-rgb) / 0.02) 16%,
+    rgb(255 255 255 / 0) 17%
+  );
+}
+.nk-tape__ruler {
+  position: relative;
+  height: var(--mx-ruler-h, 30px);
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #070605, #12100d);
+  border-bottom: 1px solid #000;
+  box-shadow: 0 1px 0 rgb(var(--nk-lamp-rgb) / 0.08);
+  cursor: pointer;
+}
+.nk-tape__tick {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  height: 7px;
+  background: rgb(255 244 216 / 0.45);
+}
+.nk-tape__tick--major {
+  height: 13px;
+  background: rgb(255 244 216 / 0.8);
+}
+.nk-tape__tick-label {
+  position: absolute;
+  bottom: 9px;
+  padding-left: 4px;
+  font: 400 17px/1 var(--nk-font-lcd);
+  letter-spacing: 0.5px;
+  color: var(--nk-iv-2);
+  white-space: nowrap;
+}
+.nk-tape__lanes {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.nk-tape__lane {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid rgb(var(--nk-lamp-rgb) / 0.05);
+  border-bottom: 1px solid #000;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgb(255 244 216 / 0.085) 0 1px,
+      transparent 1px var(--mx-grid-major, 88px)
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgb(255 244 216 / 0.03) 0 1px,
+      transparent 1px var(--mx-grid-minor, 44px)
+    ),
+    linear-gradient(180deg, #13110e, #191713);
+}
+.nk-tape__lane--target {
+  box-shadow: inset 0 0 0 1.5px rgb(var(--nk-lamp-rgb) / 0.55);
+  background-color: #201d18;
+}
+.nk-tape__lane--muted .nk-clip {
+  filter: saturate(0.25) brightness(0.6);
+}
+.nk-tape__empty {
+  position: absolute;
+  left: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 12.5px/1.3 var(--nk-font-mono);
+  color: var(--nk-iv-2);
+}
+/* Leuchtfaden */
+.nk-tape__playhead {
+  --nk-ph: var(--nk-iv);
+  --nk-ph-rgb: var(--nk-lamp-rgb);
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 6;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--nk-ph);
+  box-shadow:
+    0 0 6px 1px rgb(var(--nk-ph-rgb) / 0.9),
+    0 0 20px 5px rgb(var(--nk-ph-rgb) / 0.28);
+  pointer-events: none;
+}
+.nk-tape__playhead::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 0;
+  border: 7px solid transparent;
+  border-top: 10px solid var(--nk-ph);
+  border-bottom: 0;
+  filter: drop-shadow(0 0 4px rgb(var(--nk-ph-rgb) / 0.8));
+}
+.nk-tape__playhead--live {
+  --nk-ph: var(--nk-own);
+  --nk-ph-rgb: var(--nk-own-rgb);
+}
+.nk-tape__playhead--rec {
+  --nk-ph: var(--nk-danger-lit);
+  --nk-ph-rgb: var(--nk-danger-rgb);
+}
+/* Einrast-Linie (magnetische Kante) */
+.nk-tape__snap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 5;
+  width: 0;
+  border-left: 1.5px dashed var(--nk-iv);
+  filter: drop-shadow(0 0 4px rgb(var(--nk-lamp-rgb) / 0.8));
+  pointer-events: none;
+}
+.nk-tape__snap-tag {
+  position: absolute;
+  z-index: 7;
+  padding: 2px 6px 3px;
+  border-radius: 3px;
+  background: var(--nk-iv);
+  color: var(--nk-ink);
+  font: 700 11px/1 var(--nk-font-ui);
+  letter-spacing: 0.8px;
+  white-space: nowrap;
+  box-shadow: 0 0 8px rgb(var(--nk-lamp-rgb) / 0.6);
+}
+/* Loop-Bereich (STUDIO): lampenweiße Klammer im Lineal, zarter Schleier über den Spuren */
+.nk-tape__loop {
+  position: absolute;
+  top: 0;
+  height: var(--mx-ruler-h, 30px);
+  z-index: 4;
+  border-left: 2px solid var(--nk-iv);
+  border-right: 2px solid var(--nk-iv);
+  background: linear-gradient(
+    180deg,
+    rgb(var(--nk-lamp-rgb) / 0.42) 0 5px,
+    rgb(var(--nk-lamp-rgb) / 0.1) 5px
+  );
+  box-shadow: 0 0 10px rgb(var(--nk-lamp-rgb) / 0.3);
+  cursor: grab;
+}
+.nk-tape__loop-veil {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 0;
+  background: rgb(var(--nk-lamp-rgb) / 0.045);
+  border-left: 1px solid rgb(var(--nk-lamp-rgb) / 0.4);
+  border-right: 1px solid rgb(var(--nk-lamp-rgb) / 0.4);
+  pointer-events: none;
+}
+/* Lasso (Mehrfachauswahl) */
+.nk-tape__lasso {
+  position: absolute;
+  z-index: 7;
+  border: 1.5px dashed var(--nk-iv);
+  border-radius: 3px;
+  background: rgb(var(--nk-lamp-rgb) / 0.1);
+  box-shadow: 0 0 12px rgb(var(--nk-lamp-rgb) / 0.25);
+  pointer-events: none;
+}
+/* Übersicht (STUDIO): ganzes Projekt, Rahmen = sichtbarer Ausschnitt */
+.nk-tape__map {
+  position: relative;
+  height: 22px;
+  flex-shrink: 0;
+  background: #070605;
+  border-top: 1px solid rgb(var(--nk-lamp-rgb) / 0.06);
+}
+.nk-tape__map-clip {
+  position: absolute;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--nk-key-mid);
+}
+.nk-tape__map-view {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 3px;
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 244 216 / 0.75),
+    0 0 6px rgb(var(--nk-lamp-rgb) / 0.3);
+  background: rgb(var(--nk-lamp-rgb) / 0.07);
+  cursor: grab;
+}
+
+/* ---------------------------------------------------------------------------
+   CLIP: Streifen aus durchscheinendem Gummi in Tag-Farbe (wie das Pad)
+   --------------------------------------------------------------------------- */
+.nk-clip {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  z-index: 1;
+  overflow: hidden;
+  border-radius: 6px;
+  cursor: grab;
+  color: var(--nk-key-ink);
+  text-shadow: var(--nk-key-emboss);
+  background:
+    radial-gradient(rgb(0 0 0 / 0.06) 0.7px, transparent 1px) 0 0 / 3px 3px,
+    linear-gradient(180deg, var(--nk-key-hot) 0%, var(--nk-key-mid) 52%, var(--nk-key-edge) 100%);
+  box-shadow:
+    inset 0 1.5px 0 rgb(255 238 205 / 0.38),
+    inset 0 -2px 0 rgb(0 0 0 / 0.26),
+    0 0 0 1px rgb(var(--nk-key-glow) / 0.8),
+    0 0 0 3px var(--nk-well),
+    0 0 10px 2px rgb(var(--nk-key-glow) / 0.16);
+}
+.nk-clip__name {
+  position: absolute;
+  left: 13px;
+  right: 13px;
+  top: 4px;
+  font: 700 14px/16px var(--nk-font-ui);
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nk-clip__len {
+  font: 500 10px/1 var(--nk-font-mono);
+  letter-spacing: 0;
+  margin-left: 6px;
+}
+.nk-clip__wave {
+  position: absolute;
+  left: 0;
+  display: block;
+  fill: var(--nk-key-ink);
+  opacity: 0.82;
+}
+/* Griffe zum Kürzen: immer sichtbar */
+.nk-clip__grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  cursor: ew-resize;
+  background:
+    linear-gradient(
+        90deg,
+        transparent 0 3px,
+        var(--nk-key-ink) 3px 4px,
+        transparent 4px 6px,
+        var(--nk-key-ink) 6px 7px,
+        transparent 7px
+      )
+      center / 100% 22px no-repeat,
+    rgb(0 0 0 / 0.16);
+}
+.nk-clip__grip--l {
+  left: 0;
+}
+.nk-clip__grip--r {
+  right: 0;
+}
+.nk-clip__grip--active {
+  background:
+    linear-gradient(
+        90deg,
+        transparent 0 3px,
+        var(--nk-ink) 3px 4px,
+        transparent 4px 6px,
+        var(--nk-ink) 6px 7px,
+        transparent 7px
+      )
+      center / 100% 26px no-repeat,
+    var(--nk-iv);
+  box-shadow: 0 0 10px 2px rgb(var(--nk-lamp-rgb) / 0.8);
+}
+/* Blenden: Ecke ziehen */
+.nk-clip__fade {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  pointer-events: none;
+}
+.nk-clip__fade-shade {
+  fill: rgb(12 10 8 / 0.55);
+}
+.nk-clip__fade-line {
+  fill: none;
+  stroke: var(--nk-key-ink);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 2;
+}
+.nk-clip__knob {
+  position: absolute;
+  top: 5px;
+  z-index: 2;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  cursor: ew-resize;
+  background: var(--nk-key-ink);
+  opacity: 0.6;
+  box-shadow:
+    inset 0 0 0 2.5px var(--nk-key-ink),
+    inset 0 0 0 6px var(--nk-key-mid);
+}
+.nk-clip__knob--set {
+  opacity: 1;
+}
+.nk-clip__knob--active {
+  opacity: 1;
+  width: 16px;
+  height: 16px;
+  top: 3px;
+  margin-left: -8px;
+  background: var(--nk-iv);
+  box-shadow:
+    inset 0 0 0 3px var(--nk-iv),
+    inset 0 0 0 8px var(--nk-ink),
+    0 0 0 1.5px var(--nk-ink),
+    0 0 12px 3px rgb(var(--nk-lamp-rgb) / 0.9);
+}
+.nk-clip__fx {
+  position: absolute;
+  left: 14px;
+  bottom: 5px;
+  z-index: 2;
+  display: flex;
+  gap: 3px;
+}
+.nk-clip__fx span {
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--nk-key-ink);
+  color: var(--nk-key-hot);
+  font: 600 10px/15px var(--nk-font-mono);
+  letter-spacing: 0.4px;
+  text-shadow: none;
+}
+.nk-clip__fx .nk-clip__fx--pre {
+  background: var(--nk-other-deep);
+  color: var(--nk-other-mid);
+  box-shadow:
+    0 0 0 1px var(--nk-other),
+    0 0 7px rgb(var(--nk-other-rgb) / 0.7);
+}
+.nk-clip--selected {
+  z-index: 3;
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.9),
+    inset 0 -2px 0 rgb(0 0 0 / 0.26),
+    0 0 0 2px var(--nk-iv),
+    0 0 0 4.5px var(--nk-well),
+    0 0 14px 5px rgb(var(--nk-lamp-rgb) / 0.5);
+}
+/* Geister-Clip beim Ziehen aus der Schublade */
+.nk-clip--ghost {
+  z-index: 6;
+  opacity: 0.9;
+  cursor: grabbing;
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.9),
+    0 0 0 2px var(--nk-iv),
+    0 0 0 4px rgb(0 0 0 / 0.5),
+    0 0 18px 6px rgb(var(--nk-lamp-rgb) / 0.45);
+}
+/* Umriss der alten Länge beim Kürzen */
+.nk-clip-outline {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  z-index: 0;
+  border-radius: 0 6px 6px 0;
+  border: 1.5px dashed rgb(255 244 216 / 0.6);
+  border-left: 0;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgb(255 244 216 / 0.06) 0 5px,
+    transparent 5px 10px
+  );
+}
+/* Effektfahne (Echo/Hall klingt nach) */
+.nk-clip-tail {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  z-index: 0;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, rgb(0 0 0 / 0.15) 100%);
+  mask-image: linear-gradient(90deg, #000 0%, rgb(0 0 0 / 0.15) 100%);
+}
+.nk-clip-tail .nk-clip__wave {
+  fill: rgb(var(--nk-key-glow));
+  opacity: 0.5;
+}
+/* Aufnahme läuft */
+.nk-clip--rec {
+  --nk-key-hot: #c63d32;
+  --nk-key-mid: #ad2f26;
+  --nk-key-edge: #8a211b;
+  --nk-key-glow: 255 90 79;
+  --nk-key-ink: #fff8e8;
+  --nk-key-emboss: 0 1px 1px rgb(0 0 0 / 0.45);
+  border-radius: 6px 0 0 6px;
+  box-shadow:
+    inset 0 1.5px 0 rgb(255 220 205 / 0.4),
+    0 0 0 1px rgb(255 120 105 / 0.9),
+    0 0 0 3px var(--nk-well),
+    0 0 18px 5px rgb(var(--nk-danger-rgb) / 0.45);
+}
+/* sehr kurze Clips (Schläge im Raster) */
+.nk-clip--tiny {
+  border-radius: 3px;
+  box-shadow:
+    inset 0 1.5px 0 rgb(255 238 205 / 0.38),
+    0 0 0 1px rgb(var(--nk-key-glow) / 0.8),
+    0 0 0 2px var(--nk-well);
+}
+.nk-clip--tiny.nk-clip--selected {
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.9),
+    0 0 0 1.5px var(--nk-iv),
+    0 0 0 3px var(--nk-well),
+    0 0 9px 3px rgb(var(--nk-lamp-rgb) / 0.55);
+}
+/* kompakt (STUDIO) */
+.mx-compact .nk-clip {
+  top: 5px;
+  bottom: 5px;
+  border-radius: 5px;
+}
+.mx-compact .nk-clip__name {
+  left: 14px;
+  right: 12px;
+  top: 2px;
+  font-size: 12.5px;
+  line-height: 14px;
+}
+.mx-compact .nk-clip__grip {
+  width: 7px;
+  background:
+    linear-gradient(90deg, transparent 0 3px, var(--nk-key-ink) 3px 4px, transparent 4px) center /
+      100% 16px no-repeat,
+    rgb(0 0 0 / 0.16);
+}
+.mx-compact .nk-clip__fx {
+  left: 10px;
+  bottom: 3px;
+}
+.mx-compact .nk-clip__fx span {
+  height: 12px;
+  font-size: 9px;
+  line-height: 12px;
+}
+
+/* ---------------------------------------------------------------------------
+   BEDIENFELD unter dem Band
+   --------------------------------------------------------------------------- */
+.mx-panel {
+  flex-shrink: 0;
+  display: flex;
+  align-items: stretch;
+  padding-top: 9px;
+  border-top: 1px solid rgb(0 0 0 / 0.55);
+  box-shadow: inset 0 1px 0 rgb(var(--nk-lamp-rgb) / 0.1);
+}
+.mx-group {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 0 11px;
+  border-left: 1px solid rgb(0 0 0 / 0.5);
+  box-shadow: inset 1px 0 0 rgb(var(--nk-lamp-rgb) / 0.1);
+}
+.mx-group:first-child {
+  padding-left: 3px;
+  border-left: 0;
+  box-shadow: none;
+}
+.mx-group:last-child {
+  padding-right: 0;
+}
+.mx-group--grow {
+  flex: 1;
+  min-width: 0;
+}
+.mx-group__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 14px;
+}
+.mx-group__for {
+  padding: 0 6px;
+  border-radius: 2px;
+  background: #100e0b;
+  color: var(--nk-iv);
+  font: 700 11px/14px var(--nk-font-ui);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 0 5px rgb(var(--nk-lamp-rgb) / 0.5);
+}
+.mx-group__keys {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+}
+.mx-fx {
+  width: 52px;
+}
+.mx-fx .nk-key {
+  width: 52px;
+  height: 46px;
+  padding: 0 0 2px;
+}
+.mx-fx .nk-key--on,
+.mx-fx .nk-key--preview {
+  padding: 2px 0 0;
+}
+.mx-tool {
+  width: 50px;
+}
+.mx-tool .nk-key {
+  width: 50px;
+  height: 46px;
+  padding: 0 0 2px;
+}
+
+/* ---------------------------------------------------------------------------
+   SCHUBLADE (Quellen): Pads · Eigenes · Instrumente · Module
+   --------------------------------------------------------------------------- */
+.mx-drawer {
+  position: relative;
+  width: 288px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px 16px 10px 10px;
+}
+.mx-drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 16px;
+}
+.mx-drawer .nk-tabs {
+  gap: 7px;
+  padding: 3px;
+}
+.mx-drawer .nk-tabs__tab {
+  height: 28px;
+  padding: 0 6px 1px;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+}
+.mx-drawer__tags {
+  display: flex;
+  gap: 9px;
+  padding: 3px;
+  overflow: hidden;
+}
+.mx-drawer__tags .nk-tag {
+  height: 26px;
+  padding: 0 7px 2px 6px;
+  font-size: 13px;
+}
+.mx-drawer__plate {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.mx-drawer__grid {
+  position: absolute;
+  inset: 0;
+  padding: 12px 12px 12px 13px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 50px;
+  gap: 12px;
+  align-content: start;
+  z-index: 2;
+}
+.mx-drawer__plate::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 34px;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgb(30 29 26 / 0), rgb(24 23 20 / 0.95));
+}
+.mx-pad {
+  padding: 6px 7px 7px 9px;
+  border-radius: 8px;
+}
+.mx-pad .nk-pad__name {
+  font-size: 15px;
+}
+.mx-pad .nk-pad__meta {
+  font-size: 9.5px;
+}
+/* kein transform: Pads sind im Relief angehoben, ihre Lage setzt die Shell */
+.mx-pad--pressed {
+  filter: brightness(1.1);
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.9),
+    inset 0 -3px 0 rgb(0 0 0 / 0.26),
+    0 0 0 2px var(--nk-iv),
+    0 0 0 4.5px var(--nk-well),
+    0 0 14px 5px rgb(var(--nk-lamp-rgb) / 0.5);
+}
+.mx-drawer__foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px;
+}
+.mx-drawer__hint {
+  font: 500 10px/1.35 var(--nk-font-mono);
+  color: var(--nk-iv);
+}
+/* Griffleiste der Schublade (rechts): schließt/öffnet */
+.mx-drawer__grip {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  width: 6px;
+  height: 84px;
+  margin-top: -42px;
+  border: 0;
+  padding: 0;
+  border-radius: 3px;
+  cursor: pointer;
+  background: repeating-linear-gradient(
+    180deg,
+    rgb(0 0 0 / 0.6) 0 2px,
+    rgb(var(--nk-lamp-rgb) / 0.22) 2px 3px,
+    transparent 3px 6px
+  );
+}
+/* Modul-Ablage (Tab MODULE) und Instrumente */
+.mx-inst {
+  padding: 5px 7px 6px 8px;
+  border-radius: 7px;
+}
+.mx-inst .nk-pad__name {
+  font-size: 14px;
+}
+
+/* ---------------------------------------------------------------------------
+   AUSGANG (rechte Spalte): Master · „Hörst nur du“ · AUF DIE BOX · Datei
+   --------------------------------------------------------------------------- */
+.mx-out {
+  width: 130px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.mx-master {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 8px 12px;
+}
+.mx-master__head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+}
+.mx-master__body {
+  flex: 1;
+  min-height: 0;
+  max-height: 430px;
+  display: flex;
+  gap: 7px;
+  padding: 11px 0;
+}
+.mx-vmeter {
+  height: 100%;
+}
+.mx-vmeter .nk-meter__seg {
+  width: 10px;
+  height: auto;
+  flex: 1;
+}
+.mx-master .nk-vu__lim:not(.nk-vu__lim--on) {
+  color: var(--nk-iv-2);
+}
+.mx-master__db {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font: 500 9px/1 var(--nk-font-mono);
+  color: var(--nk-iv-2);
+  text-align: right;
+}
+.mx-master__cap {
+  font: 600 9.5px/1.3 var(--nk-font-ui);
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  text-align: center;
+  color: var(--nk-iv);
+  text-shadow: var(--nk-glow-text);
+}
+.mx-ear {
+  margin-top: auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 6px 10px;
+  border-radius: 7px;
+  text-align: center;
+  background: var(--nk-face-glass);
+  box-shadow:
+    inset 2px 3px 6px rgb(0 0 0 / 0.9),
+    inset 0 0 0 1px rgb(0 0 0 / 0.7),
+    1.5px 1.5px 0 rgb(var(--nk-lamp-rgb) / 0.2);
+}
+.mx-ear__title {
+  font: 700 13px/1.1 var(--nk-font-ui);
+  letter-spacing: 1.2px;
+  color: #ffffff;
+  text-shadow: 0 0 7px rgb(var(--nk-lamp-rgb) / 0.7);
+}
+.mx-ear__text {
+  font: 500 9.5px/1.35 var(--nk-font-mono);
+  color: var(--nk-iv);
+}
+.mx-send {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 2px;
+}
+.mx-send__key {
+  width: 116px;
+  height: 58px;
+  padding: 0 4px 2px;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 16px;
+  letter-spacing: 1.2px;
+}
+.mx-send__key small {
+  font: 600 10px/1 var(--nk-font-mono);
+  letter-spacing: 0;
+}
+.mx-send__dl {
+  display: flex;
+  gap: 10px;
+  margin-top: 7px;
+}
+.mx-send__dl .nk-key {
+  width: 54px;
+  padding: 0 0 2px;
+  font-size: 12.5px;
+}
+
+/* ---------------------------------------------------------------------------
+   STECKMODUL im Effekt-Rack (STUDIO) und Bus-Wahl
+   --------------------------------------------------------------------------- */
+.mx-rack {
+  flex-shrink: 0;
+  display: flex;
+  gap: 10px;
+  padding: 9px 10px 10px;
+}
+.nk-bus {
+  width: 138px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.nk-bus__item {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  padding: 0 8px 2px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--nk-iv);
+  background: var(--nk-face-cap), var(--nk-cap);
+  box-shadow: var(--nk-shadow-cap);
+  margin: 3px;
+}
+.nk-bus__item--on {
+  color: #ffffff;
+  background: linear-gradient(180deg, #2a2620, #3a352d);
+  box-shadow:
+    inset 0 2px 4px rgb(0 0 0 / 0.75),
+    inset 2.5px 0 0 var(--nk-iv),
+    0 0 0 1px rgb(var(--nk-lamp-rgb) / 0.55),
+    var(--nk-shadow-well),
+    0 0 10px 2px rgb(var(--nk-lamp-rgb) / 0.18);
+}
+.nk-bus__kind {
+  font: 600 9.5px/1 var(--nk-font-ui);
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--nk-iv);
+}
+.nk-bus__name {
+  font: 700 14.5px/1.05 var(--nk-font-ui);
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: var(--nk-glow-key);
+}
+.nk-bus__count {
+  position: absolute;
+  right: 7px;
+  top: 6px;
+  font: 600 9.5px/1 var(--nk-font-mono);
+  color: var(--nk-iv);
+}
+.nk-bus__arrow {
+  height: 8px;
+  display: grid;
+  place-items: center;
+  font: 700 9px/8px var(--nk-font-ui);
+  color: var(--nk-iv);
+}
+.mx-rack__bay {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 9px;
+  padding: 9px 9px 0;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #050403, #1a1712);
+  box-shadow:
+    inset 0 3px 6px rgb(0 0 0 / 0.95),
+    inset 0 0 0 1px rgb(0 0 0 / 0.7),
+    1.5px 1.5px 0 rgb(var(--nk-lamp-rgb) / 0.2);
+  overflow: hidden;
+}
+.nk-mod {
+  --nk-mod-c: #3ba8a1;
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 8px;
+  border-radius: 9px 9px 0 0;
+  color: var(--nk-iv);
+  background: var(--nk-grain), linear-gradient(160deg, #5e5647 0%, #4a443a 50%, #38332b 100%);
+  box-shadow:
+    inset 0 2px 0 rgb(var(--nk-lamp-rgb) / 0.28),
+    inset 1.5px 0 0 rgb(var(--nk-lamp-rgb) / 0.14),
+    inset -2px 0 0 rgb(0 0 0 / 0.3),
+    0 0 0 1px #0b0a08,
+    3px 0 8px rgb(0 0 0 / 0.6);
+}
+.nk-mod__top {
+  height: 24px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.nk-mod__grip {
+  flex: 1;
+  height: 12px;
+  cursor: grab;
+  background: repeating-linear-gradient(
+    90deg,
+    rgb(0 0 0 / 0.45) 0 2px,
+    rgb(var(--nk-lamp-rgb) / 0.14) 2px 3px,
+    transparent 3px 7px
+  );
+}
+.nk-mod__pos {
+  font: 400 17px/1 var(--nk-font-lcd);
+  color: var(--nk-iv);
+}
+/* Mini-Schiebeschalter „an/aus“ */
+.nk-mod__power {
+  position: relative;
+  width: 30px;
+  height: 14px;
+  flex-shrink: 0;
+  border: 0;
+  padding: 0;
+  border-radius: 7px;
+  cursor: pointer;
+  background: linear-gradient(180deg, #080706, #1d1a16);
+  box-shadow:
+    inset 1px 2px 3px rgb(0 0 0 / 0.9),
+    0 0 0 1px rgb(var(--nk-own-rgb) / 0.6),
+    0 0 8px rgb(var(--nk-own-rgb) / 0.3);
+}
+.nk-mod__power::after {
+  content: '';
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  width: 13px;
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(160deg, #8c826c, #5b5447);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.8);
+}
+.nk-mod--off .nk-mod__power {
+  box-shadow:
+    inset 1px 2px 3px rgb(0 0 0 / 0.9),
+    1px 1px 0 rgb(var(--nk-lamp-rgb) / 0.18);
+}
+.nk-mod--off .nk-mod__power::after {
+  right: auto;
+  left: 2px;
+}
+.nk-mod__face {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 4px 4px 0 0;
+  overflow: hidden;
+  background: linear-gradient(170deg, #201e1a, #15130f);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.6),
+    0 1px 0 rgb(255 255 255 / 0.12);
+}
+.nk-mod__title {
+  height: 24px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 8px;
+  background: var(--nk-mod-c);
+  color: #ffffff;
+  font: 700 13px/1 var(--nk-font-ui);
+  letter-spacing: 1.6px;
+  text-shadow: 0 1px 1px rgb(0 0 0 / 0.55);
+  white-space: nowrap;
+}
+.nk-mod__title small {
+  font: 500 9px/1 var(--nk-font-mono);
+  letter-spacing: 0;
+}
+.nk-mod__knobs {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 2px;
+  padding: 6px 4px 4px;
+}
+.nk-mod .nk-knob {
+  width: 50px;
+}
+.nk-mod__foot {
+  height: 24px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 6px 4px;
+}
+/* dreistufiger Wahlschalter im Modul */
+.nk-seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 4px;
+  background: #080706;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.9);
+}
+.nk-seg span:not([class]) {
+  padding: 0 5px;
+  border-radius: 2px;
+  font: 600 9.5px/14px var(--nk-font-ui);
+  letter-spacing: 0.6px;
+  color: var(--nk-iv-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nk-seg .nk-seg--on {
+  background: var(--nk-iv);
+  color: var(--nk-ink);
+  box-shadow: 0 0 6px rgb(var(--nk-lamp-rgb) / 0.5);
+}
+.nk-mod--off .nk-mod__face {
+  filter: saturate(0.2) brightness(0.7);
+}
+/* leerer Steckplatz */
+.nk-mod-slot {
+  flex: 1;
+  min-width: 46px;
+  margin-bottom: 9px;
+  border: 0;
+  padding: 0 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--nk-iv);
+  font: 600 10px/1.25 var(--nk-font-ui);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  text-align: center;
+  background: rgb(0 0 0 / 0.35);
+  box-shadow: inset 0 0 0 1.5px rgb(255 244 216 / 0.28);
+}
+.nk-mod-slot b {
+  font: 400 26px/0.8 var(--nk-font-lcd);
+}
+/* Pegelminderung im Kompressor */
+.nk-gr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+/* ---------------------------------------------------------------------------
+   Überlagerungen: Etikett-Popover an „AUF DIE BOX“, Fortschritt, Tour-Ausschnitt
+   --------------------------------------------------------------------------- */
+/* Etikett fürs neue Pad: hängt an „AUF DIE BOX“, kein Dialog */
+.mx-label-pop {
+  position: relative;
+  width: 318px;
+  padding: 12px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-radius: 9px;
+  font-family: var(--nk-font-ui);
+  color: var(--nk-iv);
+  background: var(--nk-face-glare), var(--nk-face-glass);
+  box-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 0.7),
+    0 0 0 1.5px rgb(var(--nk-lamp-rgb) / 0.75),
+    var(--nk-shadow-float),
+    0 0 26px rgb(var(--nk-lamp-rgb) / 0.2);
+}
+.mx-label-pop::after {
+  content: '';
+  position: absolute;
+  right: -7px;
+  bottom: var(--mx-pop-arrow, 30px);
+  width: 12px;
+  height: 12px;
+  transform: rotate(45deg);
+  background: #191713;
+  box-shadow: 1.5px -1.5px 0 rgb(var(--nk-lamp-rgb) / 0.75);
+}
+.mx-label-pop__title {
+  font: 700 19px/1.1 var(--nk-font-ui);
+  letter-spacing: 0.6px;
+  color: #ffffff;
+  text-shadow: 0 0 8px rgb(var(--nk-lamp-rgb) / 0.6);
+}
+.mx-label-pop__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.mx-label-pop__pad {
+  width: 132px;
+  height: 62px;
+  flex-shrink: 0;
+  margin: 4px;
+}
+.mx-label-pop__facts {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font: 500 11px/1.35 var(--nk-font-mono);
+  color: var(--nk-iv);
+}
+.mx-label-pop__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 3px;
+}
+.mx-caret {
+  display: inline-block;
+  width: 2px;
+  height: 17px;
+  margin-left: 1px;
+  vertical-align: -3px;
+  background: var(--nk-iv);
+  box-shadow: 0 0 5px rgb(var(--nk-lamp-rgb) / 0.8);
+}
+/* Fortschritt in der Taste (Rendern/Hochladen) */
+.mx-send__bar {
+  width: 96px;
+  height: 5px;
+  display: flex;
+  gap: 2px;
+}
+.mx-send__bar i {
+  flex: 1;
+  background: rgb(20 17 13 / 0.2);
+}
+.mx-send__bar i.on {
+  background: var(--nk-ink);
+}
+/* Tour: beleuchteter Ausschnitt */
+.mx-spot {
+  position: absolute;
+  /* über dem Relief-Canvas der Shell (z-index 55): Der Schleier dunkelt auch die Tastenflanken ab */
+  z-index: 56;
+  border-radius: 10px;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 2px var(--nk-iv),
+    0 0 18px 6px rgb(var(--nk-lamp-rgb) / 0.45),
+    0 0 0 2000px rgb(8 6 5 / 0.55);
+}
+.mx-tour-pos {
+  position: absolute;
+  z-index: 57;
+}
+.mx-toast-pos {
+  position: absolute;
+  z-index: 41;
+}
+.nk-tour__step {
+  margin-right: auto;
+  font: 500 11px/1 var(--nk-font-mono);
+  color: var(--nk-iv);
+}
+
+/* ---------------------------------------------------------------------------
+   HANDY (≤ 768 px): nur EINFACH, Vollbild. mp-* = Layout des Taschen-Mixers
+   --------------------------------------------------------------------------- */
+.mp-device {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 11px 10px;
+  border-radius: 16px;
+}
+.mp-row {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.mp-top {
+  padding: 2px 3px 0;
+}
+.mp-lcd {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 58px;
+  padding: 5px;
+}
+.mp-lcd .nk-lcd__glass {
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0;
+  padding: 4px 8px 3px;
+}
+.mp-lcd__l1 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font: 400 27px/23px var(--nk-font-lcd);
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+.mp-lcd__l1 small {
+  font: 400 19px/20px var(--nk-font-lcd);
+}
+.mp-lcd__l2 {
+  font: 400 18px/17px var(--nk-font-lcd);
+  letter-spacing: 0.6px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.mp-send {
+  height: 46px;
+  padding: 0 10px 2px;
+  font-size: 14px;
+  letter-spacing: 0.9px;
+  line-height: 1.05;
+  text-align: center;
+  white-space: normal;
+  width: 76px;
+}
+.mp-band {
+  flex-shrink: 0;
+  display: flex;
+  gap: 6px;
+  --mx-ruler-h: 22px;
+}
+.mp-tracks {
+  width: 36px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: 22px;
+}
+.mp-track {
+  height: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.mp-track .nk-track__num {
+  width: auto;
+  font-size: 22px;
+}
+.mp-band .nk-tape__lane {
+  flex: none;
+  height: 64px;
+}
+.mp-band .nk-tape__tick-label {
+  font-size: 15px;
+  bottom: 6px;
+}
+.mp-band .nk-tape__tick--major {
+  height: 9px;
+}
+.mp-band .nk-tape__tick {
+  height: 5px;
+}
+/* Touch: Griffe des gewählten Clips groß genug für den Daumen */
+.mp-device .nk-clip--selected .nk-clip__grip {
+  width: 15px;
+  background:
+    linear-gradient(
+        90deg,
+        transparent 0 5px,
+        var(--nk-ink) 5px 6px,
+        transparent 6px 9px,
+        var(--nk-ink) 9px 10px,
+        transparent 10px
+      )
+      center / 100% 22px no-repeat,
+    var(--nk-iv);
+}
+.mp-device .nk-clip--selected .nk-clip__name {
+  left: 20px !important;
+  right: 20px !important;
+}
+.mp-transport {
+  padding: 3px;
+}
+.mp-transport .nk-key {
+  height: 46px;
+}
+.mp-transport .nk-key--icon {
+  width: 42px;
+}
+.mp-play {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0 2px;
+  font-size: 15px;
+  letter-spacing: 1px;
+}
+.mp-rec.nk-key--round {
+  width: 46px;
+  height: 46px;
+  margin: 0 5px;
+}
+.mp-sheet {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 16px 9px 9px;
+}
+.mp-sheet__grip {
+  position: absolute;
+  left: 50%;
+  top: 5px;
+  width: 64px;
+  height: 5px;
+  margin-left: -32px;
+  border-radius: 3px;
+  background: repeating-linear-gradient(
+    90deg,
+    rgb(0 0 0 / 0.6) 0 2px,
+    rgb(var(--nk-lamp-rgb) / 0.22) 2px 3px,
+    transparent 3px 6px
+  );
+}
+.mp-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px;
+}
+.mp-sheet .nk-tabs {
+  gap: 8px;
+}
+.mp-sheet .nk-tabs__tab {
+  height: 32px;
+  padding: 0 9px 1px;
+}
+.mp-plate {
+  flex: 1;
+  min-height: 0;
+}
+.mp-grid {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 11px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 50px;
+  gap: 11px;
+  align-content: start;
+}
+.mp-grid .mx-pad .nk-pad__name {
+  font-size: 14px;
+}
+.mp-fxgrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 11px;
+  padding: 3px;
+}
+.mp-fxgrid .nk-toolkey {
+  width: auto;
+  align-items: stretch;
+}
+.mp-fxgrid .nk-toolkey .nk-led {
+  align-self: center;
+}
+.mp-fxgrid .nk-toolkey__label {
+  text-align: center;
+}
+.mp-fxgrid .nk-key {
+  height: 42px;
+  padding: 0 0 2px;
+}
+/* Blenden am Handy über Tasten (Ecken wären zu klein für den Daumen) */
+.mp-device .nk-clip__knob {
+  display: none;
+}
+.mp-clipline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 3px;
+}
+.mp-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+/* Hinweis für nicht eingeloggte Benutzer */
+.mx-gate {
+  margin: auto;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 22px;
+  border-radius: 9px;
+  text-align: center;
+  background: var(--nk-face-glare), var(--nk-face-glass);
+  box-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 0.7),
+    0 0 0 1.5px rgb(var(--nk-lamp-rgb) / 0.75),
+    var(--nk-shadow-float);
+}
+.mx-gate__title {
+  font: 700 19px/1.15 var(--nk-font-ui);
+  letter-spacing: 0.6px;
+  color: #ffffff;
+  text-shadow: 0 0 8px rgb(var(--nk-lamp-rgb) / 0.6);
+}
+.mx-gate__text {
+  font: 500 12.5px/1.4 var(--nk-font-mono);
+  color: var(--nk-iv);
+}
+/* Platz für den Schacht um die Taste (liegt als Schatten außerhalb der Kappe) */
+.mx-gate .nk-key {
+  margin: 8px 4px 4px;
+}
+
+@media (max-width: 768px) {
+  .app-device--mixer {
+    border-radius: 0;
+    padding: 10px 10px 8px;
+    gap: 8px;
+  }
+}
+
+/* =============================================================================
+   Ergänzungen zum Entwurf: was das echte Gerät zusätzlich braucht
+   (Zustände, Bedienhilfen, Menüs, Tablet, Handy-Reiter PEGEL)
+   ============================================================================= */
+
+/* Gerät: beim Ziehen nichts markieren; Gesten auf dem Band gehören dem Mixer */
+.mx-device {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mx-device input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.mx-body {
+  position: relative;
+}
+.nk-tape,
+.nk-fader,
+.nk-knob__dial,
+.mx-pad,
+.nk-mod__grip {
+  touch-action: none;
+}
+
+/* ---------------------------------------------------------------------------
+   Deck: Kippschalter und Projekt-Taste als echte Tasten
+   --------------------------------------------------------------------------- */
+.nk-mode__row {
+  align-items: flex-end;
+}
+.nk-mode__opt {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: 700 14px/1 var(--nk-font-ui);
+}
+.nk-mode__switch {
+  margin-bottom: -8px;
+}
+.nk-mode__opt:focus-visible,
+.nk-mode__switch:focus-visible,
+.nk-minikey:focus-visible,
+.nk-bus__item:focus-visible,
+.nk-track__fx:focus-visible,
+.nk-track__strip:focus-visible,
+.nk-mod__power:focus-visible,
+.nk-mod__eject:focus-visible,
+.nk-seg__opt:focus-visible,
+.nk-mod-slot:focus-visible,
+.mx-drawer__grip:focus-visible,
+.nk-knob:focus-visible,
+.nk-fader:focus-visible {
+  outline: 2px solid var(--nk-iv);
+  outline-offset: 2px;
+}
+.mx-project {
+  position: relative;
+}
+
+/* ---------------------------------------------------------------------------
+   Spurzüge und Band: Reihen mit fester Höhe (bei vielen Spuren scrollt beides gemeinsam)
+   --------------------------------------------------------------------------- */
+.mx-tracks__list {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+}
+.mx-tracks__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 0;
+}
+.mx-tracks__rows .nk-track {
+  flex: none;
+}
+.mx-tracks__foot {
+  height: 22px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 2px 0;
+}
+.mx-tracks__foot .nk-minikey {
+  height: 18px;
+}
+.nk-tape__lanes {
+  overflow: hidden;
+}
+.nk-tape__rows {
+  display: flex;
+  flex-direction: column;
+}
+.nk-tape__rows .nk-tape__lane {
+  flex: none;
+  overflow: hidden;
+}
+.nk-tape__ruler {
+  overflow: hidden;
+  touch-action: none;
+}
+.nk-tape__map {
+  overflow: hidden;
+  touch-action: none;
+}
+/* Beschriftungsstreifen ist eine Taste (Doppelklick = umbenennen) */
+.nk-track__strip {
+  border: 0;
+  text-align: left;
+  cursor: text;
+  font-family: var(--nk-font-ui);
+}
+.nk-track__strip--edit {
+  outline: 2px solid var(--nk-iv);
+  outline-offset: 1px;
+  user-select: text;
+}
+.nk-minikey--word {
+  height: 24px;
+  padding: 0 8px 1px;
+}
+/* Loop-Klammer: Griffe an beiden Enden */
+.nk-tape__loop-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: ew-resize;
+}
+.nk-tape__loop-edge--l {
+  left: -5px;
+}
+.nk-tape__loop-edge--r {
+  right: -5px;
+}
+/* Schere scharf: Fadenkreuz über den Clips */
+.nk-tape--cut .nk-clip {
+  cursor: crosshair;
+}
+
+/* ---------------------------------------------------------------------------
+   Clip: Wellenform als Canvas, Lautstärke-Linie, fehlende Quelle, Fahne
+   --------------------------------------------------------------------------- */
+.nk-clip__wave {
+  color: var(--nk-key-ink);
+  pointer-events: none;
+}
+.nk-clip__name,
+.nk-clip__fx,
+.nk-clip__fade {
+  pointer-events: none;
+}
+/* Lautstärke-Linie: quer über die Wellenform, hoch/runter ziehen = Clip-Pegel */
+.nk-clip__gain {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  z-index: 1;
+  height: 9px;
+  margin-top: -4px;
+  cursor: ns-resize;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.nk-clip__gain::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  height: 1px;
+  background: var(--nk-key-ink);
+  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.25);
+}
+.nk-clip:hover .nk-clip__gain,
+.nk-clip--selected .nk-clip__gain,
+.nk-clip__gain--active {
+  opacity: 0.75;
+}
+.nk-clip__gain--active::after {
+  height: 2px;
+  top: 3px;
+  background: var(--nk-iv);
+  box-shadow: 0 0 8px 1px rgb(var(--nk-lamp-rgb) / 0.8);
+}
+.mx-compact .nk-clip__gain {
+  left: 8px;
+  right: 8px;
+}
+/* Quelle fehlt (Pad gelöscht, Datei weg): Clip bleibt liegen, ist aber stumm */
+.nk-clip--missing {
+  filter: saturate(0.15) brightness(0.75);
+  background:
+    repeating-linear-gradient(-45deg, rgb(0 0 0 / 0.22) 0 6px, transparent 6px 12px),
+    linear-gradient(180deg, var(--nk-key-hot) 0%, var(--nk-key-mid) 52%, var(--nk-key-edge) 100%);
+}
+.nk-clip__missing {
+  position: absolute;
+  right: 14px;
+  bottom: 5px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--nk-danger);
+  color: #ffffff;
+  font: 600 10px/15px var(--nk-font-mono);
+  text-shadow: none;
+}
+/* Effektfahne: ausklingender Keil in der Lichtfarbe des Clips */
+.nk-clip-tail {
+  opacity: 0.5;
+  background: repeating-linear-gradient(90deg, rgb(var(--nk-key-glow)) 0 2px, transparent 2px 3px);
+  clip-path: polygon(0 22%, 100% 47%, 100% 53%, 0 78%);
+}
+.nk-clip--rec .nk-clip__wave--rec {
+  left: 0;
+  top: 22px;
+  color: var(--nk-key-ink);
+}
+.nk-clip--ghost {
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------------------
+   Bedienfeld
+   --------------------------------------------------------------------------- */
+.mx-play {
+  width: 100px;
+  padding: 0 0 2px;
+}
+.mx-select {
+  height: 34px;
+  padding: 0 9px 2px;
+}
+.mx-group__keys--center {
+  align-items: center;
+  gap: 10px;
+}
+.mx-group__keys--middle {
+  justify-content: center;
+  gap: 4px;
+}
+.nk-knob--off {
+  opacity: 0.55;
+}
+.nk-knob--off .nk-knob__dial {
+  cursor: default;
+}
+
+/* ---------------------------------------------------------------------------
+   Schublade: Pads als Tasten, Scrollen, zugeklappt, Reiter EIGENES und MODULE
+   --------------------------------------------------------------------------- */
+.mx-pad {
+  width: 100%;
+  border: 0;
+  display: block;
+  text-align: left;
+  font-family: var(--nk-font-ui);
+  cursor: grab;
+}
+.mx-pad .nk-pad__top,
+.mx-pad .nk-pad__text {
+  display: flex;
+  min-width: 0;
+}
+.mx-pad .nk-pad__text {
+  flex-direction: column;
+  gap: 3px;
+}
+.mx-pad .nk-pad__name,
+.mx-pad .nk-pad__meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mx-drawer__scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--nk-lamp-rgb) / 0.25) transparent;
+  overscroll-behavior: contain;
+}
+.mx-drawer__grid {
+  padding-bottom: 38px;
+}
+.mx-drawer__grid--mods {
+  grid-auto-rows: auto;
+  align-content: start;
+}
+.mx-drawer__grid--mods .mx-pad {
+  height: 46px;
+}
+.mx-drawer__grid--mods .mx-drawer__section {
+  padding-top: 2px;
+}
+.mx-drawer__section {
+  grid-column: 1 / -1;
+  align-self: end;
+  font: 600 var(--nk-fs-label) var(--nk-font-ui);
+  letter-spacing: var(--nk-ls-label);
+  text-transform: uppercase;
+  color: var(--nk-iv);
+  text-shadow: var(--nk-glow-text);
+}
+.mx-drawer__empty {
+  grid-column: 1 / -1;
+  font: 500 12.5px/1.4 var(--nk-font-mono);
+  color: var(--nk-iv-2);
+}
+.mx-drawer__hintline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 3px;
+}
+/* Modul in der Ablage: Farbstreifen wie der Titelbalken des Steckmoduls */
+.mx-modpad {
+  --nk-key-hot: #4a443a;
+  --nk-key-mid: #3d382f;
+  --nk-key-edge: #2a2620;
+  --nk-key-glow: 180 168 140;
+  --nk-key-ink: var(--nk-key-ink-light);
+  --nk-key-emboss: 0 1px 1px rgb(0 0 0 / 0.45);
+  box-shadow:
+    inset 5px 0 0 var(--mx-mod-c, #3ba8a1),
+    inset 0 1.5px 0 rgb(255 238 205 / 0.2),
+    inset 0 -2px 0 rgb(0 0 0 / 0.3),
+    0 0 0 1px rgb(var(--nk-key-glow) / 0.5),
+    0 0 0 3px var(--nk-well);
+  padding-left: 13px;
+}
+.mx-drawer--closed {
+  width: 22px;
+  padding: 0;
+}
+.mx-drawer--closed .mx-drawer__grip {
+  right: 8px;
+}
+
+/* ---------------------------------------------------------------------------
+   Effekt-Rack
+   --------------------------------------------------------------------------- */
+.mx-rack__label {
+  padding: 0 4px 3px;
+}
+.nk-bus__item--none {
+  opacity: 0.6;
+}
+.mx-rack__bay {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--nk-lamp-rgb) / 0.25) transparent;
+}
+.nk-mod__eject {
+  width: 16px;
+  height: 14px;
+  flex-shrink: 0;
+  border: 0;
+  padding: 0 0 2px;
+  border-radius: 3px;
+  cursor: pointer;
+  background: rgb(0 0 0 / 0.3);
+  color: var(--nk-iv);
+  font: 700 13px/12px var(--nk-font-ui);
+}
+.nk-mod__eject:hover {
+  background: var(--nk-danger);
+  color: #ffffff;
+}
+.nk-mod__plain {
+  font: 500 10px/1.3 var(--nk-font-mono);
+  color: var(--nk-iv-2);
+}
+.nk-mod__grip {
+  cursor: grab;
+}
+/* Stellungen des Wahlschalters sind Tasten */
+.nk-seg__opt {
+  border: 0;
+  padding: 0 5px;
+  border-radius: 2px;
+  background: transparent;
+  font: 600 9.5px/14px var(--nk-font-ui);
+  letter-spacing: 0.6px;
+  color: var(--nk-iv-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nk-gr__meter {
+  height: 44px;
+}
+.nk-gr__meter .nk-meter__seg {
+  width: 10px;
+}
+
+/* ---------------------------------------------------------------------------
+   Ausgang: Etikett an „AUF DIE BOX“, Erfolgsmeldung
+   --------------------------------------------------------------------------- */
+.mx-send {
+  position: relative;
+}
+.mx-send .mx-label-pop {
+  position: absolute;
+  right: calc(100% + 16px);
+  bottom: -9px;
+  z-index: 45;
+}
+.mx-send__dl {
+  justify-content: center;
+  gap: 8px;
+}
+.mx-send__key[disabled],
+.mx-send__dl .nk-key[disabled] {
+  cursor: progress;
+}
+.mx-label-pop__error {
+  font: 500 11px/1.35 var(--nk-font-mono);
+  color: var(--nk-danger-text);
+}
+.mx-label-pop__pad .nk-pad__name {
+  font-size: 15px;
+}
+.mx-label-pop__pad .nk-pad__foot {
+  padding-right: 0;
+}
+.mx-label-pop--done {
+  width: 300px;
+}
+.mx-label-pop .nk-input__field {
+  user-select: text;
+}
+
+/* ---------------------------------------------------------------------------
+   Menüs: Projekt (an der Taste) und Clip (am Zeiger)
+   --------------------------------------------------------------------------- */
+.mx-menu {
+  position: absolute;
+  z-index: 60;
+}
+.mx-menu--project {
+  right: 0;
+  top: calc(100% + 10px);
+  width: 296px;
+}
+.mx-menu--clip {
+  min-width: 190px;
+}
+.mx-menu__grow {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mx-menu__list {
+  max-height: 168px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--nk-lamp-rgb) / 0.25) transparent;
+}
+.mx-menu__row {
+  display: flex;
+  gap: 2px;
+}
+.mx-menu__del {
+  width: 30px;
+  flex-shrink: 0;
+  padding: 0;
+  justify-content: center;
+}
+.mx-menu__note {
+  padding: 4px 10px 8px;
+  font: 500 11px/1.35 var(--nk-font-mono);
+  color: var(--nk-iv-2);
+}
+.mx-menu__input {
+  margin: 2px 4px 6px;
+}
+.mx-menu .nk-menu__hint {
+  margin-left: auto;
+}
+
+/* ---------------------------------------------------------------------------
+   Tablet (769–1180 px): gleiche Bedienung, engere Spalten
+   --------------------------------------------------------------------------- */
+@media (max-width: 1320px) {
+  .mx-lcd {
+    width: 430px;
+  }
+  .mx-lcd__time {
+    width: 116px;
+  }
+}
+@media (max-width: 1180px) {
+  .app-device--mixer {
+    padding: 12px 14px;
+  }
+  .mx-deck {
+    gap: 10px;
+  }
+  .mx-deck .nk-logo__sub {
+    display: none;
+  }
+  .mx-lcd {
+    width: 330px;
+  }
+  .mx-lcd__time {
+    width: 104px;
+  }
+  .mx-lcd__main {
+    font-size: 24px;
+  }
+  .mx-lcd__main--big {
+    font-size: 32px;
+  }
+  .mx-drawer {
+    width: 214px;
+    padding-right: 14px;
+  }
+  .mx-drawer__grid {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px;
+  }
+  .mx-tracks {
+    width: 168px;
+  }
+  .mx-out {
+    width: 118px;
+  }
+  .mx-send__key {
+    width: 106px;
+  }
+  .mx-panel {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .mx-group {
+    padding: 0 8px;
+  }
+  .mx-group__keys {
+    gap: 5px;
+  }
+  .mx-play {
+    width: 86px;
+  }
+  .mx-fx,
+  .mx-fx .nk-key,
+  .mx-tool,
+  .mx-tool .nk-key {
+    width: 46px;
+  }
+  .mx-rack {
+    height: 164px;
+  }
+  .nk-bus {
+    width: 118px;
+  }
+}
+@media (max-width: 920px) {
+  .mx-deck__tools .nk-toolkey__label,
+  .nk-mode .nk-label {
+    display: none;
+  }
+  .nk-toolkey--wide {
+    width: 46px;
+  }
+  .mx-lcd {
+    width: 260px;
+  }
+  .mx-lcd__hint {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Handy (≤ 768 px): Ergänzungen zum Entwurf, Reiter PEGEL
+   --------------------------------------------------------------------------- */
+.mx-device--phone {
+  gap: 9px;
+  padding: 11px 11px 10px;
+}
+.mp-back {
+  width: 42px;
+  height: 46px;
+}
+.mp-top .mx-send {
+  flex-shrink: 0;
+  padding: 0;
+  gap: 0;
+}
+.mp-top .mx-send .mx-label-pop {
+  right: 0;
+  bottom: auto;
+  top: calc(100% + 12px);
+  width: min(318px, calc(100vw - 32px));
+}
+.mp-top .mx-send .mx-label-pop::after {
+  display: none;
+}
+.mp-band .mp-tracks .mx-tracks__rows {
+  gap: 0;
+  padding: 0;
+}
+.mp-band .nk-tape {
+  height: calc(var(--mx-ruler-h) + 4 * 64px);
+}
+.mp-search {
+  flex: 1;
+  height: 32px;
+}
+.mp-file {
+  height: 32px;
+  margin: 0 3px;
+}
+.mp-add {
+  height: 34px;
+}
+.mp-for {
+  font-size: 12px;
+  line-height: 18px;
+  max-width: 46vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mp-fade {
+  margin: 3px;
+  padding: 0 7px 2px;
+}
+.mp-note {
+  margin: 6px 4px;
+  font: 500 12px/1.4 var(--nk-font-mono);
+  color: var(--nk-iv);
+}
+.mp-sheet {
+  overflow-y: auto;
+}
+.mp-levels {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 6px 4px;
+}
+.mp-level {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.mp-level .nk-track__num {
+  width: 14px;
+}
+.mp-level--master {
+  padding-top: 10px;
+  border-top: 1px solid rgb(0 0 0 / 0.55);
+  box-shadow: inset 0 1px 0 rgb(var(--nk-lamp-rgb) / 0.1);
+}
+.mp-meter {
+  flex-direction: row;
+  height: 12px;
+}
+.mp-meter .nk-meter__seg {
+  width: 6px;
+  height: 12px;
+}
+
+/* Tag-Zeile der Schublade: mehr Tags als Platz – seitlich schieben (Rad, Finger) */
+.mx-drawer__tags {
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+.mx-drawer__tags .nk-tag {
+  flex-shrink: 0;
+}
+
+/* Handy: Das Band hat feste Höhe, die Schublade bekommt den Rest */
+.mp-band {
+  flex: none;
+}
+
+/* Tablet: Das LCD teilt sich den Platz im Deck, nichts ragt heraus */
+@media (max-width: 1180px) {
+  .mx-deck .mx-lcd {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+  .mx-deck .mx-spacer {
+    display: none;
+  }
+  .mx-deck .mx-lcd__top span:last-child {
+    display: none;
+  }
+  .mx-deck__tools .nk-toolkey__label {
+    display: none;
+  }
+  .mx-deck__tools .nk-toolkey--wide {
+    width: 52px;
+  }
+  .mx-deck .mx-tk .nk-toolkey__label {
+    display: none;
+  }
+  .mx-panel .mx-group--grow {
+    flex: 0 0 auto;
+  }
+}
+
+/* Tablet: vier Reiter der Schublade in zwei Reihen, kurze Rack-Beschriftung */
+.mx-rack__label {
+  white-space: nowrap;
+}
+@media (max-width: 1180px) {
+  .mx-device--studio .mx-drawer .nk-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .mx-rack__label-more {
+    display: none;
+  }
+}
+
+/* Finger auf einem Pad: hoch/runter schiebt die Liste (Browser), seitlich zieht das Pad heraus */
+.mx-pad {
+  touch-action: pan-y;
+}
+
+/* Touch: Auf dem Gerät gibt es kein Verschieben der Seite – sonst blättert ein seitlicher Wisch
+   im Browser zurück (Seite weg). Nur die Listen lassen sich mit dem Finger schieben. */
+.mx-deck,
+.mx-body,
+.mp-row,
+.mp-sheet {
+  touch-action: none;
+}
+.mx-drawer__scroll,
+.mx-menu__list,
+.mp-sheet {
+  touch-action: pan-y;
+}
+.mx-drawer__tags,
+.mx-rack__bay {
+  touch-action: pan-x;
+}
+
+/* Handy-LCD: Zeit und Meldung teilen sich die Zeile, lange Namen werden gekürzt */
+.mp-lcd__l1 {
+  gap: 10px;
+  overflow: hidden;
+}
+.mp-lcd__l1 small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Tablet im STUDIO: Das Bedienfeld braucht zwei Reihen – ohne Tastenunterschriften bleibt dem
+   Band mehr Höhe (die Tasten tragen aria-label, das LCD nennt jede Aktion) */
+@media (max-width: 1180px) {
+  .mx-device--studio .mx-panel {
+    row-gap: 6px;
+  }
+  .mx-device--studio .mx-panel .nk-toolkey__label {
+    display: none;
+  }
+  .mx-device--studio .mx-rack {
+    padding-top: 6px;
+    padding-bottom: 7px;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Handy quer (wenig Höhe): oben eine Zeile mit Zurück, LCD, AUF DIE BOX und Transport,
+   darunter links das Band über die volle Höhe, rechts die Schublade (PADS / CLIP / PEGEL)
+   --------------------------------------------------------------------------- */
+.mx-device--land {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 296px;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 7px 9px;
+  padding: 7px 10px 8px;
+}
+.mx-device--land .mp-top {
+  grid-area: 1 / 1;
+  padding: 0;
+  min-width: 0;
+}
+.mx-device--land .mp-transport {
+  grid-area: 1 / 2;
+  padding: 0;
+  gap: 6px;
+}
+.mx-device--land .mp-transport .nk-key--icon {
+  width: 40px;
+}
+.mx-device--land .mp-play {
+  min-width: 44px;
+}
+.mx-device--land .mp-play__text {
+  display: none;
+}
+.mx-device--land .mp-rec.nk-key--round {
+  margin: 0 2px;
+}
+.mx-device--land .mp-band {
+  grid-area: 2 / 1;
+  min-width: 0;
+  min-height: 0;
+}
+.mx-device--land .mp-band .nk-tape {
+  height: 100%;
+}
+.mx-device--land .mp-sheet {
+  grid-area: 2 / 2;
+  padding: 13px 8px 8px;
+  gap: 6px;
+}
+.mx-device--land .mp-sheet__head {
+  padding: 0 2px;
+}
+.mx-device--land .mp-sheet .nk-tabs {
+  gap: 5px;
+}
+.mx-device--land .mp-add {
+  padding: 0 7px 2px;
+  font-size: 12px;
+  letter-spacing: 0.4px;
+}
+.mx-device--land .mp-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 46px;
+  padding: 8px;
+  gap: 7px;
+}
+/* Reiter CLIP: sechs Effekte in einer Reihe, Werkzeuge darunter */
+.mx-device--land .mp-fxgrid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px 5px;
+  padding: 0 2px;
+}
+.mx-device--land .mp-fxgrid .nk-key {
+  height: 36px;
+}
+.mx-device--land .mp-fxgrid .nk-toolkey__label {
+  font-size: 8.5px;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.mx-device--land .mp-levels {
+  gap: 7px;
+  padding: 2px 3px;
+}
+.mx-device--land .mp-level {
+  gap: 8px;
+}
+.mx-device--land .mp-meter .nk-meter__seg {
+  width: 4px;
+}
+
+/* ---------------------------------------------------------------------------
+   3D-Taste im Kopf (nur Desktop, wie an der Nervbox). Mit ihr wird es zwischen 1181 und 1440 px
+   eng: Das LCD gibt dort schon nach, statt eine Taste aus dem Gerät zu drängen.
+   --------------------------------------------------------------------------- */
+@media (max-width: 1440px) {
+  .mx-deck .mx-lcd {
+    flex: 0 1 548px;
+    min-width: 0;
+  }
+}
+@media (max-width: 1320px) {
+  .mx-deck {
+    gap: 11px;
+  }
+  .mx-deck .mx-spacer {
+    display: none;
+  }
+  .mx-deck__tools {
+    gap: 6px;
+  }
+  .mx-deck__tools .nk-toolkey--wide {
+    width: 60px;
+  }
+}
+@media (max-width: 1100px) {
+  .mx-deck {
+    gap: 8px;
+  }
+  /* Zurück-Taste nur mit Pfeil: Das LCD braucht den Platz */
+  .mx-back__text {
+    display: none;
+  }
+  .mx-deck .mx-back {
+    width: 46px;
+    padding: 0 0 2px;
+  }
+  .mx-deck .nk-logo {
+    padding-right: 8px;
+  }
+  .mx-lcd__time {
+    width: 96px;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Schublade: Sortierung wie an der Nervbox (kleiner Drehwähler) und „Nur Favoriten“
+   --------------------------------------------------------------------------- */
+.mx-drawer__sort {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 3px;
+}
+.mx-sort {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px 2px 6px;
+  font-size: 13px;
+}
+.mx-sort .nk-select__knob {
+  flex-shrink: 0;
+}
+.mx-sort__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.mx-fav {
+  width: 58px;
+  height: 28px;
+  line-height: 28px;
+  padding: 0 9px;
+}
+.mx-fav .nk-switch__knob {
+  width: 26px;
+  height: 22px;
+}
+.mx-fav[aria-checked='true'] .nk-switch__knob {
+  left: 29px;
+}
+.mx-menu--sort {
+  left: 3px;
+  top: calc(100% + 7px);
+  width: 214px;
+}
+.mx-menu--sort .nk-menu__item,
+.mx-menu--sort .nk-menu__head {
+  width: 100%;
+  text-align: left;
+  /* bei wenig Höhe scrollt die Liste – die Einträge bleiben groß genug für den Finger */
+  flex-shrink: 0;
+}
+/* Handy: Wähler nur als Drehknopf (wie am Handy der Nervbox), Liste über der Pad-Platte */
+.mp-clipline .mx-sort {
+  flex: none;
+  width: 42px;
+  height: 32px;
+  padding: 0 0 2px;
+  justify-content: center;
+}
+.mp-clipline .mx-sort__label,
+.mp-clipline .mx-sort__caret {
+  display: none;
+}
+.mp-clipline .mx-fav {
+  width: 52px;
+  height: 28px;
+}
+.mp-clipline .mx-fav[aria-checked='true'] .nk-switch__knob {
+  left: 23px;
+}
+.mp-sheet .mx-menu--sort {
+  left: auto;
+  right: 9px;
+  top: 96px;
+  max-height: calc(100% - 104px);
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+.mx-device--land .mp-sheet .mx-menu--sort {
+  top: 84px;
+  max-height: calc(100% - 92px);
+}
+.mx-device--land .mp-file__text {
+  display: none;
+}
+.mx-device--land .mp-file {
+  width: 38px;
+  padding: 0 0 2px;
+  justify-content: center;
+}
+.mx-device--land .mp-clipline {
+  gap: 6px;
+}
+
+/* ---------------------------------------------------------------------------
+   Spurmenü: kleine Taste am Spurzug (auch Rechtsklick und langes Drücken öffnen es)
+   --------------------------------------------------------------------------- */
+.nk-track__more {
+  flex-shrink: 0;
+  width: 18px;
+  height: 19px;
+  padding: 0 0 1px;
+  border: 0;
+  border-radius: 2px;
+  cursor: pointer;
+  font: 700 13px/18px var(--nk-font-ui);
+  background: transparent;
+  color: var(--nk-iv-2);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18);
+}
+.nk-track__more:hover,
+.nk-track__more[aria-expanded='true'] {
+  color: var(--nk-ink);
+  background: var(--nk-iv);
+  box-shadow: 0 0 8px rgb(var(--nk-lamp-rgb) / 0.6);
+}
+.nk-track__more:focus-visible {
+  outline: 2px solid var(--nk-iv);
+  outline-offset: 2px;
+}
+.mx-menu--track {
+  width: 214px;
+}
+.mx-menu--track .nk-menu__item {
+  width: 100%;
+  text-align: left;
+}
+.mx-menu .nk-menu__item[disabled] {
+  opacity: 0.38;
+  cursor: default;
+  pointer-events: none;
+}
+/* Handy: Die Spurspalte nimmt den langen Druck selbst entgegen (kein Textmarkieren, kein Systemmenü) */
+.mp-track {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}

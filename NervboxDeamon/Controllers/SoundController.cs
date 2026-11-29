@@ -5,6 +5,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NervboxDeamon.Controllers.Base;
 using NervboxDeamon.Models.Settings;
@@ -185,9 +188,20 @@ namespace NervboxDeamon.Controllers
       }
     }
 
+    /// <summary>
+    /// Largest upload. Sounds may be of any length (remixes from the mixer device) - only the file size
+    /// is limited. Kestrel's default of ~28 MB would already reject a few minutes of WAV.
+    /// </summary>
+    private const long MaxUploadBytes = 200L * 1024 * 1024;
+
+    /// <summary>Uploads with this tag come from the mixer device and are announced in the chat.</summary>
+    private const string RemixTag = "remixes";
+
     [HttpPost]
     [Route("upload")]
     [Microsoft.AspNetCore.Authorization.Authorize]
+    [RequestSizeLimit(MaxUploadBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxUploadBytes)]
     public IActionResult UploadSound([FromForm] IFormFile file, [FromForm] string tags)
     {
       try
@@ -253,9 +267,9 @@ namespace NervboxDeamon.Controllers
         this.DbContext.Sounds.Add(sound);
 
         // Add tags
-        if (!string.IsNullOrEmpty(tags))
+        var tagList = (tags ?? string.Empty).Split(',').Select(t => t.Trim().ToLowerInvariant()).Where(t => !string.IsNullOrEmpty(t)).Distinct().ToList();
+        if (tagList.Count > 0)
         {
-          var tagList = tags.Split(',').Select(t => t.Trim().ToLowerInvariant()).Where(t => !string.IsNullOrEmpty(t));
           foreach (var tagName in tagList)
           {
             var tag = this.DbContext.Tags.FirstOrDefault(t => t.Name == tagName);
@@ -290,6 +304,12 @@ namespace NervboxDeamon.Controllers
           Console.WriteLine($"Failed to check mixer achievements: {achEx.Message}");
         }
 
+        // A remix from the mixer device: print a receipt with a play button into the chat
+        if (tagList.Contains(RemixTag))
+        {
+          AnnounceRemix(sound);
+        }
+
         return Ok(new
         {
           sound.Hash,
@@ -302,6 +322,46 @@ namespace NervboxDeamon.Controllers
       catch (Exception ex)
       {
         return StatusCode(500, new { Error = ex.Message, Stacktrace = ex.StackTrace });
+      }
+    }
+
+    /// <summary>
+    /// Chat receipt "NEUER REMIX von X" for a freshly uploaded remix. Stored like any chat message
+    /// (type Remix, sound hash in gif_url - no schema change) and pushed to all clients; the player
+    /// renders a play button, older clients simply show the text. Never fails the upload.
+    /// </summary>
+    private void AnnounceRemix(DbModels.Sound sound)
+    {
+      try
+      {
+        var user = this.DbContext.Users.Find(this.UserId);
+        var chatMessage = new DbModels.ChatMessage
+        {
+          UserId = this.UserId,
+          Message = $"NEUER REMIX: {sound.Name}",
+          MessageType = DbModels.ChatMessageType.Remix,
+          GifUrl = sound.Hash,
+          CreatedAt = DateTime.UtcNow
+        };
+        this.DbContext.ChatMessages.Add(chatMessage);
+        this.DbContext.SaveChanges();
+
+        var chatHub = HttpContext.RequestServices.GetRequiredService<IHubContext<Hubs.ChatHub>>();
+        _ = chatHub.Clients.All.SendAsync("message", new
+        {
+          Id = chatMessage.Id,
+          UserId = chatMessage.UserId,
+          Username = user?.Username ?? "Unknown",
+          Message = chatMessage.Message,
+          MessageType = "remix",
+          GifUrl = (string)null,
+          SoundHash = sound.Hash,
+          CreatedAt = chatMessage.CreatedAt
+        });
+      }
+      catch (Exception ex)
+      {
+        Logger?.LogWarning(ex, "Failed to announce remix {Hash} in chat", sound.Hash);
       }
     }
 

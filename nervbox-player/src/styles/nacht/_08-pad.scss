@@ -330,6 +330,30 @@
 .nk-pad--new .nk-pad__new {
   display: inline-block;
 }
+/* Neues Pad nach der Rückkehr vom Mixer: dreimal lampenweiß aufblinken (Auswahl-/Primärfarbe) */
+.nk-pad--flash {
+  animation: nk-pad-flash 1s ease-in-out 3;
+}
+@keyframes nk-pad-flash {
+  0%,
+  100% {
+    filter: none;
+    outline: 2px solid rgb(var(--nk-lamp-rgb) / 0);
+    outline-offset: 2px;
+  }
+  45% {
+    filter: brightness(1.45);
+    outline: 2px solid rgb(var(--nk-lamp-rgb) / 0.95);
+    outline-offset: 3px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nk-pad--flash {
+    animation: none;
+    outline: 2px solid rgb(var(--nk-lamp-rgb) / 0.95);
+    outline-offset: 3px;
+  }
+}
 /* Tastenkappe: belegte Hotkey-Taste 1–9 (Pad-Fuß, ⋮-Menü) */
 .nk-keycap {
   flex-shrink: 0;

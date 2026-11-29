@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { MatDialog } from '@angular/material/dialog';
+import { BootService } from '../../../core/services/boot.service';
 import { UserCacheService } from '../../../core/services/user-cache.service';
 
 type AvatarSize = 'xs' | 'small' | 'medium' | 'large';
@@ -28,7 +29,7 @@ type AvatarSize = 'xs' | 'small' | 'medium' | 'large';
       [title]="displayName()"
       (click)="onClick($event)"
     >
-      @if (!imageError() && resolvedAvatarUrl()) {
+      @if (!imageError() && resolvedAvatarUrl() && boot.images()) {
         <img [src]="resolvedAvatarUrl()" class="avatar-img" alt="Avatar" (error)="onImageError()" />
       } @else {
         <span class="avatar-initials">{{ resolvedInitials() }}</span>
@@ -129,6 +130,8 @@ type AvatarSize = 'xs' | 'small' | 'medium' | 'large';
 })
 export class UserAvatarComponent implements OnInit {
   readonly userCache = inject(UserCacheService);
+  /** Bilder laden erst, wenn die App fertig geladen ist (bis dahin die Initialen) */
+  readonly boot = inject(BootService);
   private readonly dialog = inject(MatDialog);
 
   // Inputs - either userId OR (imageUrl + initials)

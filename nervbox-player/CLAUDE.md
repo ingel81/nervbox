@@ -17,9 +17,8 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 ## Commands
 
-- `npm run build` - Create production build
-- `npm run build:prod` - Production build with optimizations
-- `npm run build:lan` - Build for Raspberry Pi deployment
+- `npm run build` - Create production build (`ng build`; das Deploy nutzt genau diesen)
+- `npx ng build --configuration development` - Dev-Build (ohne Optimierung, zum Gegenprüfen)
 - `npx eslint src` - Run ESLint (no npm lint script)
 - `npx eslint src --fix` - Run ESLint with auto-fix
 - `npm run format` - Format code with Prettier
@@ -42,6 +41,9 @@ This file provides guidance to Claude Code when working with code in this reposi
 │  KANALZÜGE: alle gleichzeitig laufenden Sounds              │
 └─────────────────────────────────────────────────────────────┘
 ```
+Das ist die **Nervbox**. Im selben Slot liegt als zweites Gerät der **Mixer** (siehe „Zwei Geräte“);
+bedient wird immer nur eines (flach ist nur dieses zu sehen, in der 3D-Ansicht steht das andere
+als Nachbar daneben). Es gibt keine Routen – der Player bleibt beim Wechsel gemountet.
 
 ### File Structure
 ```
@@ -71,7 +73,7 @@ src/app/
 │   ├── avatar-upload-dialog/     # Avatar upload
 │   ├── chat/                     # Chat component
 │   ├── chat-widget/              # Chat overlay widget
-│   ├── deck3d/                   # 3D-Szene, Tasten-Relief, 3D-Ansicht (three.js)
+│   ├── deck3d/                   # 3D-Szene (zwei Geräte), Relief, 3D-Ansicht, Kamerafahrt (three.js)
 │   ├── intro/                    # Lade-Intro (nutzt deck3d)
 │   ├── mini-games/               # Minispiele
 │   ├── now-playing/              # Live playback indicator
@@ -81,6 +83,7 @@ src/app/
 │   ├── stats-popup/              # Top sounds/users dialog
 │   ├── tag-filter/               # Tag chip filters
 │   └── toolbar/                  # Header toolbar
+├── mixer/                        # Mixer-Gerät (lazy Chunk): mixer-device.component.ts, state/, engine/, ui/
 └── shared/
     └── pipes/                    # Duration pipe, etc.
 ```
@@ -123,36 +126,102 @@ Gummitasten, LCD und LEDs plus Schreibtischlampe oben links. Quelle des Designs:
 Barlow Condensed (UI), IBM Plex Mono (Meta), VT323 (LCD), Courier Prime (Chat-Bondrucker), Michroma (Logo).
 
 ### Layout
-`app.ts`: `.nk-desk` › `.nk-device` mit Deck (`toolbar`), Tag-Leiste (`tag-filter`), Pad-Platte
+`app.ts`: `.nk-desk.app-desk` › `.nk-device.app-device--nervbox` mit Deck (`toolbar`), Tag-Leiste (`tag-filter`), Pad-Platte
 (`sound-grid` mit CABD-Wasserzeichen, Top-Sounds groß bei „Meistgespielt“), Bondrucker-Chat
 (`chat-sidebar`), Kanalzüge (`channels/channel-strip`). ≤ 768 px: `mobile/mobile-bar` (Laufend-Leiste +
 Tastenreihe Sounds/Chat/Spielhalle/Shop/Mehr).
 `core/services/now-playing.service.ts` leitet aus SignalR `soundPlayed` ab, was gerade läuft (Pads + Kanäle).
 
-### 3D: Intro und 3D-Ansicht (`components/deck3d`, `components/intro`)
-Die Oberseite des Geräts ist immer das echte `.app-device`-DOM: Es wird per CSS `matrix3d` exakt auf ein
-three.js-Gehäuse projiziert (three.js-Canvas liegt dahinter). Blickt die Kamera senkrecht von oben, ist die
-Matrix die Identität → nahtloser Übergang in die flache Oberfläche.
-- `deck-scene.ts` – gemeinsame Szene (Tisch, Lampe, Kamera-Posen, `applyCssMatrix`, `unproject`).
-- `deck-housing.ts` / `deck-textures.ts` – Gehäuse und Texturen, alles prozedural (keine Assets).
+### Zwei Geräte: Nervbox und Mixer
+Auf dem Tisch stehen zwei gleich große Geräte nebeneinander – links die Nervbox, rechts der Mixer.
+- **Slot:** Beide DOM-Oberseiten (`.app-device--nervbox`, `.app-device--mixer`) liegen in `.app-desk`
+  im selben Grid-Feld übereinander (Regeln global in `styles/nacht/_20-view3d.scss`). Flach in Ruhe ist nur
+  das bediente Gerät sichtbar; das andere bleibt aufgebaut (Zustand, Ton), trägt aber `data-nb-away`
+  (`visibility: hidden`) und `inert`. Sichtbar, aber nicht bedienbar (`data-nb-rest` + `inert`): während
+  Fahrt und Intro sowie als Nachbar in der 3D-Ansicht.
+- **`core/services/active-device.service.ts`** – die Schnittstelle zwischen Shell und Mixer:
+  `active()`, `openMixer(hashes?)`, `openNervbox({ highlight? })`, `takePendingSounds()`,
+  `requestLogin()`, `travelling()`. Der Dienst spiegelt das Gerät in der Adresse
+  (`/?view=mixer&sounds=h1,h2` per `pushState`; Browser-Zurück → Nervbox; Link öffnet direkt den Mixer;
+  `sounds=` verschwindet, sobald der Mixer die Sounds abgeholt hat; `/mixer?sounds=…` wird umgeschrieben).
+  Niemals `location.href` zum Wechseln benutzen.
+- **`core/services/deck-view.service.ts`** – die Bühne: setzt Sichtbarkeit/`inert`, lädt den Mixer nach
+  (`import('./mixer/mixer-device.component')`, gerendert per `ngComponentOutlet` in `app.ts`) und wählt den
+  Wechsel: Kamerafahrt (3D-fähig), seitliches Schieben (`deck3d/deck-slide.ts`: WebKit, schwache Geräte,
+  Handy) oder direkt (`prefers-reduced-motion`). Bis der Chunk da ist, steht ein dunkles Gehäuse
+  (`.app-device--standby`) im Slot; danach schaltet sich der Mixer einmalig mit dem Einschalt-Licht ein
+  (`deck3d/deck-power.ts`, dasselbe wie im Intro).
+- **Mixer-Komponente:** Wurzel `<div class="app-device app-device--mixer nk-device">`. Die Shell setzt
+  darauf inline `transform`/`will-change`/`inert` und `data-nb-*` – dort nichts davon binden.
+  Der Mixer spielt nur im Browser (nie `/api/sound/{hash}/play`).
+- **Einstiege:** Deck-Taste MIXER (`toolbar`, `data-tour="mixer"`), Pad-Menü „In Mixer“
+  (`sound-card`), Auswahl → „In Mixer“ (`SelectionService.openInMixer()`), Handy: Taste MIXER in
+  `mobile-bar` (Mixer als Vollbild). Schnelltasten 1–9 sind am Mixer aus; die Willkommens-Tour pausiert.
+- **Zurück mit neuem Pad:** `openNervbox({ highlight: hash })` → `app.ts` lädt die Liste neu, löst Filter,
+  `sound-grid` scrollt hin (`reveal`), das Pad blinkt (`nk-pad--flash`).
+- **Chat-Bon „NEUER REMIX“** (`chat-sidebar`, `nk-printer__bon`): Chat-Typ `remix` mit `soundHash`;
+  der Abspiel-Knopf läuft über `App.onPlayHash()` (gleiche Logik wie ein Pad-Klick).
+
+### 3D: Intro, 3D-Ansicht und Kamerafahrt (`components/deck3d`, `components/intro`)
+Die Oberseite eines Geräts ist immer das echte `.app-device`-DOM: Es wird per CSS `matrix3d` exakt auf ein
+three.js-Gehäuse projiziert (three.js-Canvas liegt dahinter). Blickt die Kamera senkrecht von oben auf ein
+Gerät, ist dessen Matrix die Identität → nahtloser Übergang in die flache Oberfläche.
+- `deck-scene.ts` – gemeinsame Szene (Tisch, Lampe, Kamera-Posen) mit `DeckUnit[]`: je Gerät DOM-Element,
+  Gruppe, Gehäuse und eigene CSS-Matrix (`applyCssMatrix`, `unproject`, `cameraLocal`, `lampLocal`). Alle
+  Geräte teilen das Layout-Rechteck des Slots; in der Welt steht jedes um Breite + Abstand weiter rechts
+  (`offsetX`). `setFocus(x)` lässt Lampe und Fülllicht mit dem bedienten Gerät wandern.
+- `deck-housing.ts` / `deck-textures.ts` – Gehäuse und Texturen, alles prozedural (keine Assets);
+  Variante `mixer` (Aufdrucke, Eingangsbuchsen). Die Oberseite trägt eine aufgedruckte Draufsicht
+  (`makeTopCanvas`) – nur Rückfall, wo kein DOM projiziert ist (z. B. Mixer-Chunk nicht geladen).
 - `deck-relief.ts` – Tasten stehen heraus: Oberseiten per `translate` (Parallaxe aus der Kameraposition),
   Flanken/Schächte/Schatten auf einem 2D-Canvas über dem DOM (in Scroll-Containern ein mitscrollendes).
-  CSS dazu: `styles/nacht/_20-view3d.scss`. Neue Bedienelement-Klassen dort in `classify()` eintragen.
-- `intro/intro-engine.ts` – nur der Ablauf des Lade-Intros (Zeitplan oben in der Datei).
-- `deck-view-engine.ts` + `core/services/deck-view.service.ts` – Umschalter 2D/3D (Deck-Taste „3D“, nur
-  Desktop; localStorage `nervbox-view-3d`). Rendert nur bei Änderungen, keine Dauerschleife.
+  Ein Relief je Gerät (`data-nb-relief` am Gerät, CSS in `_20-view3d.scss`); das ausgeblendete pausiert.
+  Neue Bedienelement-Klassen in `classify()` eintragen (Mixer: `nk-minikey`, `nk-tape`, `nk-track` …).
+  Angehobene Elemente dürfen kein eigenes `transform` haben (Fader-Kappen, Drehknöpfe, Clips sind
+  deshalb nicht im Relief).
+- `deck-view-engine.ts` – 3D-Ansicht (Zustand `p`: flach ↔ schräg) **und** Kamerafahrt zwischen den
+  Geräten (`travelTo`, ~1 s, mittig zurückgezogen; flach kippt sie unterwegs nur leicht an und endet mit
+  der Identität). Während der Fahrt sind beide Oberflächen projiziert; in der Schrägansicht bleibt das
+  Nachbargerät mit echter Oberfläche projiziert (`inert`). Ein Klick darauf wechselt dorthin
+  (`deck-neighbor.ts`: unsichtbarer Knopf über dem Gehäuse-Umriss, unter den Geräten; Hover hellt auf
+  und zeigt „Zum Mixer“/„Zur Nervbox“).
+  Rendert nur bei Änderungen, keine Dauerschleife. Flach und still **parkt** die Ansicht: nichts hängt
+  mehr am DOM, die gebaute Szene bleibt (nächste Fahrt ohne Aufbauzeit; nach 10 min Ruhe an der Nervbox
+  wird sie abgebaut). Das Intro übergibt seine Szene dafür gleich mit (`DeckViewService.keepScene`),
+  sonst wird sie beim Ansteuern der Mixer-Taste vorab gebaut (`prepare()`).
+- `intro/intro-engine.ts` – nur der Ablauf des Lade-Intros (Zeitplan oben in der Datei). Die Nervbox
+  fällt zuerst, der Mixer ~0,4 s später rechts daneben (`STAGGER`), jedes mit eigenem Aufprall-Ton,
+  Staub und Einschalt-Licht; die Kamera endet über der Nervbox. Handy (`introIsSmall()`): nur die
+  Nervbox fällt, der Mixer bleibt `data-nb-away`. Ein Link direkt in den Mixer
+  (`?view=mixer`) bekommt statt des 3D-Intros nur das kurze Einblenden.
+- `core/services/deck-view.service.ts` – Umschalter 2D/3D (Deck-Taste „3D“, nur Desktop; localStorage
+  `nervbox-view-3d`), gilt für beide Geräte.
 - `deck-layout-shim.ts` – das virtuelle Scrollen (CDK) misst per `getBoundingClientRect`; unter der
-  Projektion bekommen Scroll-Container/Viewport ihr unverzerrtes Rechteck.
-- Zeigerkoordinaten mit Layoutmaßen verrechnen → `DeckViewService.unproject()` (siehe Chat-Griff in `app.ts`).
+  Projektion bekommen Scroll-Container/Viewport ihr unverzerrtes Rechteck (je Gerät; eigene Elemente
+  per Attribut `data-nb-layout`).
+- Zeigerkoordinaten mit Layoutmaßen verrechnen → `DeckViewService.unproject(x, y)` plus
+  `DeckViewService.layoutRect(el)` (unverzerrtes Rechteck), nie rohes `getBoundingClientRect` unter der
+  Projektion (siehe Chat-Griff in `app.ts`).
 - Testen: localStorage `nervbox-intro-force=1` (Intro auch in Playwright), `nervbox-intro-debug-t=<s>`
-  (Standbild), `nervbox-intro-disabled=1` bzw. `?nointro`.
+  (Standbild), `nervbox-intro-disabled=1` bzw. `?nointro`; `nervbox-3d-debug=1` schreibt Aufbauzeiten der
+  Szene in die Konsole. Pixelvergleiche erst nach einem erzwungenen Neu-Rastern (Chrome rastert das erste
+  Bild nach dem Laden minimal anders). Playwright-Tests der Shell: `../../design/mixer-konzept/tests/shell/`.
 
+- **Ladeanzeige / Start** (`src/index.html` `#nb-boot` + `core/services/boot.service.ts`): Das LCD steht
+  inline im HTML ab dem ersten Bild (kein Bundle nötig). Bis die App läuft, zählen geladene JS-Bytes
+  (Erwartung in localStorage `nervbox-boot-bytes`); danach meldet `BootService` echte Schritte (LADE SOUNDS,
+  LADE 3D-TISCH, LADE MIXER, STELLE TISCH AUF, BEREIT), jeder mit Zeitlimit – nichts hält den Start auf.
+  Vorgeladen werden Config/Sounds/Tags, das 3D-Modul (`preload3d()`), der Mixer-Chunk samt Daten
+  (`preloadMixer()`, `mixerDeviceReady`) und das Intro-Modul; Bilder (`images()`) erst danach. Dann
+  übernimmt das Intro bzw. ohne Intro steht alles auf einmal da. Test: `tests/shell/t-boot.cjs`,
+  Lademessung `t-load.cjs` gegen `prod-server.cjs`.
 - **Intro-Ton / Einschalt-Taste** (`intro.component.ts`): Vor dem 3D-Intro prüft `IntroSound.canPlay()`,
   ob der Browser Ton ohne Geste erlaubt. Wenn nicht, erscheint „NERVBOX EINSCHALTEN“ (Klick/Taste gibt
   den Ton frei), währenddessen lädt `intro-engine` vor. Der Sound wird per `IntroOptions.sound` an die
   Engine übergeben. Aufprall-Sound erst planen, wenn die Intro-Uhr läuft (`clockRunning`).
-- **Browser-Weichen** (`deck3d/deck-support.ts`): `isWebKitEngine()` (Safari/iOS) → flaches Intro und keine
-  3D-Taste (matrix3d-Projektion weicht in WebKit ab). `isWeakDevice()` / kein WebGL → flach.
+- **Browser-Weichen** (`deck3d/deck-support.ts`): `isWebKitEngine()` (Safari/iOS) → flaches Intro, keine
+  3D-Taste und Gerätewechsel als Schieben (matrix3d-Projektion weicht in WebKit ab).
+  `isWeakDevice()` / kein WebGL → flach.
 - Die Willkommens-Tour wartet, bis `html.nb-intro` weg ist (`waitForIntro()` in `welcome-tour.service.ts`).
 
 ### Weitere Bausteine
@@ -164,8 +233,9 @@ Matrix die Identität → nahtloser Übergang in die flache Oberfläche.
 - **Avatar-Kürzel** – immer `userInitials(username)` aus `shared/user-initials.ts` (nie Vor-/Nachname).
 - **Audio im Browser** – `core/services/audio-engine.service.ts` (Web Audio, Effekte `core/audio/sound-fx.ts`); ohne
   Web Audio bricht nichts ab (`AUDIO_CTOR`-Prüfung), der Klick geht trotzdem an den Server.
-- **Toolbar schmal** – Media-Queries in `toolbar.component.ts` (≤ 1420/1300/1240/1080 px); bei neuen
-  Deck-Tasten 1024–1440 px auf Überlauf prüfen.
+- **Toolbar schmal** – Media-Queries in `toolbar.component.ts` (≤ 1420/1300/1240/1080 px); Suche und
+  Sortier-Wähler geben nach, wenn es eng wird (Auswahl bringt zwei Tasten mehr). Bei neuen Deck-Tasten
+  1024–1440 px auf Überlauf prüfen – auch mit Auswahl (`tests/shell/t-toolbar.cjs`).
 - **Dev-Server ist langsamer** als der Live-Build (Dev-Modus, Lazy-Chunks werden beim ersten Öffnen
   übersetzt) – Ladezeiten von Dialogen immer gegen `https://nervbox.sgeht.net` beurteilen.
 

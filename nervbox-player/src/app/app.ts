@@ -1,18 +1,23 @@
 import {
   Component,
+  DestroyRef,
   inject,
   signal,
   computed,
   OnInit,
   effect,
+  untracked,
+  viewChild,
   ChangeDetectionStrategy,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterOutlet } from '@angular/router';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { ToolbarComponent, SortOption } from './components/toolbar/toolbar.component';
+import { sortSounds } from './shared/sound-sort';
 import { SoundGridComponent } from './components/sound-grid/sound-grid.component';
 import { TagFilterComponent } from './components/tag-filter/tag-filter.component';
 import { LoginDialogComponent } from './components/auth/login-dialog.component';
@@ -46,7 +51,9 @@ import { AvatarService } from './core/services/avatar.service';
 import { AchievementService } from './core/services/achievement.service';
 import { ConfigService } from './core/services/config.service';
 import { HotkeyService } from './core/services/hotkey.service';
+import { BootService } from './core/services/boot.service';
 import { DeckViewService } from './core/services/deck-view.service';
+import { ActiveDeviceService } from './core/services/active-device.service';
 import { AppUpdateService } from './core/services/app-update.service';
 import { Sound } from './core/models';
 
@@ -78,7 +85,7 @@ import { Sound } from './core/models';
     } @else {
       <app-intro />
       <div class="nk-desk app-desk">
-        <div class="nk-device app-device">
+        <div class="nk-device app-device app-device--nervbox">
           <span class="nk-lamp nk-lamp--top" aria-hidden="true"></span>
           <span class="nk-lamp nk-lamp--left" aria-hidden="true"></span>
           <span class="nk-screw nk-screw--tl" aria-hidden="true"></span>
@@ -107,6 +114,7 @@ import { Sound } from './core/models';
             (restartTourClick)="welcomeTour.restartTour()"
             (selectionModeToggle)="selectionService.toggleSelectionMode()"
             (openSelectionInMixer)="selectionService.openInMixer()"
+            (openMixer)="devices.openMixer()"
             (clearSelection)="selectionService.clearSelection()"
             (randomClick)="onPlayRandom()"
           />
@@ -152,6 +160,7 @@ import { Sound } from './core/models';
                   [selectionMode]="selectionService.selectionMode()"
                   [selectedHashes]="selectionService.selectedSounds()"
                   [showFeatured]="showFeatured()"
+                  [reveal]="revealHash()"
                   (playSound)="onPlaySound($event)"
                   (editSound)="onEditSound($event)"
                   (toggleSound)="onToggleSound($event)"
@@ -172,10 +181,14 @@ import { Sound } from './core/models';
               >
                 <span class="app-grip__handle" aria-hidden="true"></span>
               </div>
-              <app-chat-sidebar class="app-chat" [style.width.px]="chatWidth()" />
+              <app-chat-sidebar
+                class="app-chat"
+                [style.width.px]="chatWidth()"
+                (playSound)="onPlayHash($event)"
+              />
             }
             @if (isMobile() && mobileView() === 'chat') {
-              <app-chat-sidebar class="app-chat-mobile" />
+              <app-chat-sidebar class="app-chat-mobile" (playSound)="onPlayHash($event)" />
             }
           </div>
 
@@ -190,6 +203,49 @@ import { Sound } from './core/models';
             <app-channel-strip class="app-strip" (again)="onPlayAgain()" (killAll)="onKillAll()" />
           }
         </div>
+
+        <!-- Zweites Gerät im selben Slot: der Mixer (wird beim ersten Öffnen nachgeladen) -->
+        @if (deckView.mixerMounted()) {
+          @if (deckView.mixerComponent(); as mixer) {
+            <ng-container *ngComponentOutlet="mixer" />
+          } @else {
+            <div class="nk-device app-device app-device--mixer app-device--standby">
+              <span class="nk-lamp nk-lamp--top" aria-hidden="true"></span>
+              <span class="nk-lamp nk-lamp--left" aria-hidden="true"></span>
+              <span class="nk-screw nk-screw--tl" aria-hidden="true"></span>
+              <span class="nk-screw nk-screw--tr" aria-hidden="true"></span>
+              <span class="nk-screw nk-screw--bl" aria-hidden="true"></span>
+              <span class="nk-screw nk-screw--br" aria-hidden="true"></span>
+              @if (deckView.mixerFailed()) {
+                <div class="app-standby app-standby--failed" role="alert">
+                  <span class="app-standby__row">
+                    <span class="nk-led nk-led--danger nk-led--blink" aria-hidden="true"></span>
+                    Mixer nicht erreichbar
+                  </span>
+                  <span class="app-standby__keys">
+                    <button type="button" class="nk-key" (click)="devices.openNervbox()">
+                      Zur Nervbox
+                    </button>
+                    <button
+                      type="button"
+                      class="nk-key nk-key--accent"
+                      (click)="deckView.retryMixer()"
+                    >
+                      Neu laden
+                    </button>
+                  </span>
+                </div>
+              } @else {
+                <div class="app-standby" role="status">
+                  <span class="app-standby__row">
+                    <span class="nk-led nk-led--lamp nk-led--blink" aria-hidden="true"></span>
+                    Mixer wärmt auf …
+                  </span>
+                </div>
+              }
+            </div>
+          }
+        }
       </div>
       <app-live-hud />
 
@@ -306,8 +362,17 @@ export class App implements OnInit {
   private readonly dialog = inject(MatDialog);
   private readonly router = inject(Router);
   private readonly hotkeys = inject(HotkeyService);
-  private readonly deckView = inject(DeckViewService);
+  readonly deckView = inject(DeckViewService);
+  private readonly boot = inject(BootService);
+  readonly devices = inject(ActiveDeviceService);
   private readonly appUpdate = inject(AppUpdateService);
+  private readonly destroyRef = inject(DestroyRef);
+  /** „Mixer besucht“ je Benutzer nur einmal pro Sitzung melden */
+  private mixerVisitUser: number | null = null;
+  /** Pad, das die Pad-Platte in den Blick holen und aufblinken lassen soll */
+  readonly revealHash = signal<{ hash: string; at: number } | null>(null);
+  private readonly toolbar = viewChild(ToolbarComponent);
+  private readonly tagFilter = viewChild(TagFilterComponent);
 
   readonly isDevRoute = signal(window.location.pathname.startsWith('/dev/'));
 
@@ -361,6 +426,52 @@ export class App implements OnInit {
         this.showFavoritesOnly.set(false);
       }
     });
+    // Der Mixer bittet um den Login-Dialog (Hinweis „nur eingeloggt“)
+    this.devices.loginRequested$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (!this.authService.isLoggedIn()) this.openLoginDialog();
+    });
+    // Achievement „Mixer besucht“: sobald ein eingeloggter Benutzer am Mixer steht
+    effect(() => {
+      const userId = this.authService.currentUser()?.id ?? null;
+      if (this.devices.active() !== 'mixer' || userId === null) return;
+      if (this.mixerVisitUser === userId) return;
+      this.mixerVisitUser = userId;
+      untracked(() =>
+        this.achievementService.markMixerVisited().subscribe({ error: () => undefined }),
+      );
+    });
+    // Zurück vom Mixer mit neuem Pad („ZUR NERVBOX“ nach dem Upload): Liste neu laden, Pad zeigen
+    effect(() => {
+      const hash = this.devices.highlightSound();
+      if (!hash || this.devices.active() !== 'nervbox' || this.devices.travelling()) return;
+      untracked(() => this.revealSound(hash));
+    });
+    // Neuer Remix im Chat (Bon): Das Pad soll auch bei allen anderen sofort auf der Platte liegen
+    effect(() => {
+      const messages = this.signalR.chatMessages();
+      const last = messages[messages.length - 1];
+      if (last?.messageType !== 'remix' || !last.soundHash) return;
+      const hash = last.soundHash;
+      untracked(() => {
+        if (!this.soundService.sounds().some((s) => s.hash === hash)) this.loadSounds();
+      });
+    });
+  }
+
+  /** Neues Pad nach der Rückkehr vom Mixer: Liste neu laden, Filter lösen, hinscrollen, aufblinken. */
+  private revealSound(hash: string): void {
+    this.devices.clearHighlight();
+    this.soundService.loadSounds().subscribe({
+      next: () => {
+        if (!this.soundService.sounds().some((s) => s.hash === hash)) return;
+        // Suche, Tags und Favoriten-Schalter würden das neue Pad verstecken
+        this.toolbar()?.clearSearch();
+        this.tagFilter()?.clearSelection();
+        this.showFavoritesOnly.set(false);
+        if (this.isMobile()) this.mobileView.set('sounds');
+        this.revealHash.set({ hash, at: Date.now() });
+      },
+    });
   }
 
   readonly sortedSounds = computed(() => {
@@ -373,44 +484,15 @@ export class App implements OnInit {
       sounds = sounds.filter((s) => favorites.has(s.hash));
     }
 
-    switch (sort) {
-      case 'name-asc':
-        return sounds.sort((a, b) => a.name.localeCompare(b.name));
-      case 'name-desc':
-        return sounds.sort((a, b) => b.name.localeCompare(a.name));
-      case 'plays-desc':
-        return sounds.sort((a, b) => (b.playCount || 0) - (a.playCount || 0));
-      case 'newest':
-        return sounds.sort(
-          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-        );
-      case 'duration-desc':
-        return sounds.sort((a, b) => b.durationMs - a.durationMs);
-      case 'duration-asc':
-        return sounds.sort((a, b) => a.durationMs - b.durationMs);
-      case 'votes-desc':
-        return sounds.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
-      case 'votes-asc':
-        return sounds.sort((a, b) => (a.score ?? 0) - (b.score ?? 0));
-      case 'random':
-        // Seeded shuffle for stable random order
-        return sounds.sort((a, b) => {
-          const hashA = this.hashCode(a.hash + this.randomSeed);
-          const hashB = this.hashCode(b.hash + this.randomSeed);
-          return hashA - hashB;
-        });
-      default:
-        return sounds;
-    }
+    return sortSounds(sounds, sort, this.randomSeed);
   });
 
   ngOnInit(): void {
     this.mobileQuery.addEventListener('change', (e) => this.isMobile.set(e.matches));
-    // Load config first (playback mode etc.)
-    this.configService.loadConfig().subscribe();
-
-    this.loadSounds();
-    this.soundService.loadTags().subscribe();
+    // Konfiguration, Sounds, Tags, 3D-Modul und Mixer laden – unter der Ladeanzeige (index.html).
+    // Sie verschwindet, sobald alles da ist (components/intro); Dev-Seiten haben keine Geräte.
+    this.boot.start();
+    if (this.isDevRoute()) this.boot.done();
     this.connectSignalR();
     this.initWelcomeTour();
   }
@@ -454,17 +536,17 @@ export class App implements OnInit {
     this.currentSort.set(sort);
   }
 
-  private hashCode(str: string): number {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      const char = str.charCodeAt(i);
-      hash = (hash << 5) - hash + char;
-      hash = hash & hash;
+  /** Abspielen über den Hash (Chat-Bon „NEUER REMIX“): gleiche Logik wie ein Pad-Klick. */
+  onPlayHash(hash: string): void {
+    const sound = this.soundService.sounds().find((s) => s.hash === hash);
+    if (sound && !sound.enabled) {
+      this.snackBar.open(`„${sound.name}“ ist deaktiviert`, 'OK', { duration: 3000 });
+      return;
     }
-    return hash;
+    this.onPlaySound(sound ?? { hash });
   }
 
-  onPlaySound(sound: Sound): void {
+  onPlaySound(sound: Pick<Sound, 'hash'>): void {
     if (!this.authService.isLoggedIn()) {
       this.openLoginDialog(() => this.onPlaySound(sound));
       return;
@@ -493,6 +575,8 @@ export class App implements OnInit {
     if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
     const digit = HotkeyService.digitOf(event);
     if (digit === null || !this.authService.isLoggedIn() || this.isDevRoute()) return;
+    // Am Mixer sind die Schnelltasten der Nervbox aus (die Ziffern gehören dort dem Mixer)
+    if (this.devices.active() !== 'nervbox') return;
     const target = event.target as HTMLElement | null;
     if (
       target?.isContentEditable ||
@@ -527,8 +611,7 @@ export class App implements OnInit {
         void this.selectionService.toggleSelectionMode();
         return;
       case 'mixer':
-        this.achievementService.markMixerVisited().subscribe();
-        window.location.href = '/mixer';
+        this.devices.openMixer();
         return;
       case 'profile':
         void this.onProfileClick();

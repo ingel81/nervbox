@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { clamp } from './deck-util';
-import { makeCartLabelCanvas, makeNoiseCanvas, makePrintCanvas } from './deck-textures';
+import {
+  makeCartLabelCanvas,
+  makeNoiseCanvas,
+  makePrintCanvas,
+  makeTopCanvas,
+} from './deck-textures';
 
 /**
  * Gehäuse des Nervbox-Geräts (prozedural): Putty-Oberschale mit Lippe, Schattenfuge, keilförmiger
@@ -11,6 +16,10 @@ import { makeCartLabelCanvas, makeNoiseCanvas, makePrintCanvas } from './deck-te
  * Lokales Koordinatensystem: Ursprung = Mitte der Oberseite, x nach rechts, y = Flächennormale der
  * Oberseite, z nach vorne. Alles liegt innerhalb der Grundfläche der Oberseite, damit beim
  * senkrechten Blick von oben nichts hervorschaut (nahtlose Übergabe an die echte Oberfläche).
+ *
+ * Die Oberseite trägt eine aufgedruckte Draufsicht des Geräts. Zu sehen ist sie nur, solange dort
+ * kein DOM projiziert ist: beim nicht bedienten Gerät am Bildrand und beim Mixer im Intro. Mit
+ * `setPower` glimmt sie wie hinterleuchtet.
  */
 export interface HousingDims {
   /** Breite/Tiefe der Oberseite (Welteinheiten) */
@@ -23,17 +32,29 @@ export interface HousingDims {
   HB: number;
   /** Neigung der Oberseite gegen den Tisch */
   slope: number;
+  /** Aufdrucke und Frontbestückung: Nervbox (Standard) oder Mixer */
+  variant?: HousingVariant;
 }
+
+export type HousingVariant = 'nervbox' | 'mixer';
 
 export interface Housing {
   group: THREE.Group;
   /** 0 = aus, 1 = eingeschaltet (Betriebs-LED) */
   setPower(level: number): void;
+  /** 0…1: Gehäuse hellt sich warm auf (Zeiger liegt auf dem Nachbargerät der 3D-Ansicht) */
+  setHover(level: number): void;
   dispose(): void;
 }
 
+/** Aufhellen unter dem Zeiger: Eigenleuchten der Schale, der aufgedruckten Tasten und deren Farbe */
+const HOVER_SHELL = 0.035;
+const HOVER_TOP_GLOW = 0.3;
+const HOVER_TOP_COLOR = 0.25;
+
 export function buildHousing(d: HousingDims): Housing {
   const { W, H, HF, HB } = d;
+  const mixer = d.variant === 'mixer';
   const group = new THREE.Group();
   const trash: { dispose: () => void }[] = [];
   const keep = <T extends { dispose: () => void }>(x: T): T => {
@@ -115,6 +136,25 @@ export function buildHousing(d: HousingDims): Housing {
   upper.castShadow = true;
   upper.receiveShadow = true;
   group.add(upper);
+
+  // Aufgedruckte Draufsicht knapp über der Oberschale (liegt unter dem projizierten DOM)
+  const topTex = keep(new THREE.CanvasTexture(makeTopCanvas(mixer ? 'mixer' : 'nervbox', W / H)));
+  topTex.colorSpace = THREE.SRGBColorSpace;
+  topTex.anisotropy = 8;
+  const topMat = keep(
+    new THREE.MeshStandardMaterial({
+      map: topTex,
+      emissiveMap: topTex,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 0,
+      roughness: 0.7,
+    }),
+  );
+  const topGeo = keep(topFace(W - bevel * 2, H - bevel * 2, Math.max(0.01, R - bevel)));
+  const topMesh = new THREE.Mesh(topGeo, topMat);
+  topMesh.position.y = 0.003;
+  topMesh.receiveShadow = true;
+  group.add(topMesh);
 
   const gapInset = inset + Math.min(0.05, inset * 0.5);
   const gapGeo = keep(
@@ -271,6 +311,62 @@ export function buildHousing(d: HousingDims): Housing {
   // ---------------------------------------------------------------- Front
   const fw = bw - 2 * Math.max(0.2, R);
   const outMid = maxOut(0.5);
+  /** Steckmodul im Schacht (Spielhalle) – nur an der Nervbox */
+  const frontCart = (cx: number): void => {
+    const cw = Math.min(2.6 * u, fw * 0.24);
+    const ch = 0.36 * u;
+    box(front, blackMat, cx, -0.04 * u, cw + 0.12 * u, ch + 0.1 * u, 0.008);
+    box(front, holeMat, cx, -0.04 * u, cw, ch, 0.01);
+    const cartMat = keep(
+      new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color('#2a726d'),
+        roughness: 0.5,
+        clearcoat: 0.25,
+        clearcoatRoughness: 0.5,
+      }),
+    );
+    const cartOut = Math.min(0.1, outMid);
+    const cart = box(front, cartMat, cx, -0.04 * u, cw - 0.08 * u, ch - 0.09 * u, cartOut, 0.004);
+    cart.castShadow = true;
+    // Griffrillen links und rechts vom Etikett
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 4; i++) {
+        box(
+          front,
+          blackMat,
+          cx + side * (cw / 2 - 0.12 * u - i * 0.055 * u),
+          -0.04 * u,
+          0.02 * u,
+          ch - 0.16 * u,
+          0.003,
+          0.004 + cartOut,
+        );
+      }
+    }
+    const labelTex = keep(new THREE.CanvasTexture(makeCartLabelCanvas()));
+    const lbl = print(
+      front,
+      labelTex,
+      cx,
+      -0.04 * u,
+      cw - 0.75 * u,
+      ch - 0.17 * u,
+      1,
+      0.004 + cartOut + 0.002,
+    );
+    const lm = lbl.material as THREE.MeshStandardMaterial;
+    lm.transparent = false;
+    lm.depthWrite = true;
+    const modTex = keep(
+      new THREE.CanvasTexture(
+        makePrintCanvas(256, 64, [
+          { text: 'MODUL', x: 0.5, y: 0.5, size: 0.62, align: 'center', spacing: 0.16 },
+        ]),
+      ),
+    );
+    print(front, modTex, cx, 0.27 * u, 0.56 * u, 0.14 * u, 0.7);
+  };
+
   {
     // Betriebs-LED
     const lx = -fw / 2 + 0.45 * u;
@@ -292,7 +388,7 @@ export function buildHousing(d: HousingDims): Housing {
         new THREE.CanvasTexture(
           makePrintCanvas(1024, 192, [
             {
-              text: 'NERVBOX',
+              text: mixer ? 'MIXER' : 'NERVBOX',
               x: 0.01,
               y: 0.33,
               size: 0.4,
@@ -301,7 +397,7 @@ export function buildHousing(d: HousingDims): Housing {
               spacing: 0.06,
             },
             {
-              text: 'JUBILÄUMSEDITION · 30 JAHRE CABD',
+              text: mixer ? 'NERVBOX · BANDMASCHINE' : 'JUBILÄUMSEDITION · 30 JAHRE CABD',
               x: 0.012,
               y: 0.78,
               size: 0.19,
@@ -313,60 +409,25 @@ export function buildHousing(d: HousingDims): Housing {
       );
       print(front, markTex, -fw / 2 + 1.05 * u + 1.7 * u, 0.02 * u, 3.4 * u, 0.64 * u, 0.82);
 
-      // Steckmodul im Schacht (Spielhalle)
       const cx = fw * 0.12;
-      const cw = Math.min(2.6 * u, fw * 0.24);
-      const ch = 0.36 * u;
-      box(front, blackMat, cx, -0.04 * u, cw + 0.12 * u, ch + 0.1 * u, 0.008);
-      box(front, holeMat, cx, -0.04 * u, cw, ch, 0.01);
-      const cartMat = keep(
-        new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#2a726d'),
-          roughness: 0.5,
-          clearcoat: 0.25,
-          clearcoatRoughness: 0.5,
-        }),
-      );
-      const cartOut = Math.min(0.1, outMid);
-      const cart = box(front, cartMat, cx, -0.04 * u, cw - 0.08 * u, ch - 0.09 * u, cartOut, 0.004);
-      cart.castShadow = true;
-      // Griffrillen links und rechts vom Etikett
-      for (const side of [-1, 1]) {
-        for (let i = 0; i < 4; i++) {
-          box(
-            front,
-            blackMat,
-            cx + side * (cw / 2 - 0.12 * u - i * 0.055 * u),
-            -0.04 * u,
-            0.02 * u,
-            ch - 0.16 * u,
-            0.003,
-            0.004 + cartOut,
-          );
-        }
+      if (mixer) {
+        // Eingänge statt Steckmodul: Mikrofon und Line (6,3 mm)
+        const jy = -0.06 * u;
+        const out = maxOut(0.6);
+        jack(front, cx - 0.5 * u, jy, u * 0.92, Math.min(0.07, out));
+        jack(front, cx + 0.5 * u, jy, u * 0.92, Math.min(0.07, out));
+        const inTex = keep(
+          new THREE.CanvasTexture(
+            makePrintCanvas(896, 64, [
+              { text: 'MIKRO', x: 0.25, y: 0.5, size: 0.62, align: 'center', spacing: 0.16 },
+              { text: 'LINE', x: 0.75, y: 0.5, size: 0.62, align: 'center', spacing: 0.16 },
+            ]),
+          ),
+        );
+        print(front, inTex, cx, 0.27 * u, 1.96 * u, 0.14 * u, 0.7);
+      } else {
+        frontCart(cx);
       }
-      const labelTex = keep(new THREE.CanvasTexture(makeCartLabelCanvas()));
-      const lbl = print(
-        front,
-        labelTex,
-        cx,
-        -0.04 * u,
-        cw - 0.75 * u,
-        ch - 0.17 * u,
-        1,
-        0.004 + cartOut + 0.002,
-      );
-      const lm = lbl.material as THREE.MeshStandardMaterial;
-      lm.transparent = false;
-      lm.depthWrite = true;
-      const modTex = keep(
-        new THREE.CanvasTexture(
-          makePrintCanvas(256, 64, [
-            { text: 'MODUL', x: 0.5, y: 0.5, size: 0.62, align: 'center', spacing: 0.16 },
-          ]),
-        ),
-      );
-      print(front, modTex, cx, 0.27 * u, 0.56 * u, 0.14 * u, 0.7);
 
       // Lautstärkeregler + Kopfhörerbuchse (tief sitzend, dort darf mehr herausragen)
       const ky = -0.08 * u;
@@ -493,7 +554,7 @@ export function buildHousing(d: HousingDims): Housing {
             256,
             [
               {
-                text: 'NERVBOX',
+                text: mixer ? 'MIXER' : 'NERVBOX',
                 x: 0.06,
                 y: 0.2,
                 size: 0.17,
@@ -501,15 +562,28 @@ export function buildHousing(d: HousingDims): Housing {
                 weight: 400,
                 spacing: 0.06,
               },
-              { text: 'MODELL NB-30', x: 0.94, y: 0.2, size: 0.13, align: 'right', spacing: 0.1 },
               {
-                text: 'JUBILÄUMSEDITION · 30 JAHRE CABD',
+                text: mixer ? 'MODELL NB-MX' : 'MODELL NB-30',
+                x: 0.94,
+                y: 0.2,
+                size: 0.13,
+                align: 'right',
+                spacing: 0.1,
+              },
+              {
+                text: mixer ? 'BANDMASCHINE · 30 JAHRE CABD' : 'JUBILÄUMSEDITION · 30 JAHRE CABD',
                 x: 0.06,
                 y: 0.46,
                 size: 0.115,
                 spacing: 0.1,
               },
-              { text: 'SER.-NR. 1996-2026-0030', x: 0.06, y: 0.66, size: 0.1, font: 'mono' },
+              {
+                text: mixer ? 'SER.-NR. 1996-2026-0031' : 'SER.-NR. 1996-2026-0030',
+                x: 0.06,
+                y: 0.66,
+                size: 0.1,
+                font: 'mono',
+              },
               {
                 text: '9 V ⎓ 2 A · NUR NACHTS BETREIBEN',
                 x: 0.06,
@@ -565,16 +639,62 @@ export function buildHousing(d: HousingDims): Housing {
     side(right, -1);
   }
 
+  // Aufhellen unter dem Zeiger: warmer Schein wie Streulicht der Lampe (Farbe = LAMP_COLOR der Szene)
+  upperMat.emissive.set(0xffd6a0);
+  bodyMat.emissive.set(0xffd6a0);
+  upperMat.emissiveIntensity = bodyMat.emissiveIntensity = 0;
+  let power = 0;
+  let hover = 0;
+  const refresh = (): void => {
+    ledMat.emissiveIntensity = 2.6 * power;
+    // ausgeschaltet: stumpfe, dunkle Tasten – eingeschaltet glimmen sie
+    topMat.color.setScalar(Math.min(1, 0.34 + 0.66 * power + HOVER_TOP_COLOR * hover));
+    topMat.emissiveIntensity = 0.5 * power + HOVER_TOP_GLOW * hover;
+    upperMat.emissiveIntensity = HOVER_SHELL * hover;
+    bodyMat.emissiveIntensity = HOVER_SHELL * 0.8 * hover;
+  };
+
   return {
     group,
     setPower(level: number): void {
-      ledMat.emissiveIntensity = 2.6 * level;
+      power = level;
+      refresh();
+    },
+    setHover(level: number): void {
+      hover = level;
+      refresh();
     },
     dispose(): void {
       for (const t of trash) t.dispose();
       group.removeFromParent();
     },
   };
+}
+
+/** Flache Oberseite mit runden Ecken (liegt in der x/z-Ebene, Textur füllt sie ganz aus). */
+function topFace(w: number, h: number, r: number): THREE.ShapeGeometry {
+  const x = -w / 2;
+  const y = -h / 2;
+  const s = new THREE.Shape();
+  s.moveTo(x + r, y);
+  s.lineTo(x + w - r, y);
+  s.quadraticCurveTo(x + w, y, x + w, y + r);
+  s.lineTo(x + w, y + h - r);
+  s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  s.lineTo(x + r, y + h);
+  s.quadraticCurveTo(x, y + h, x, y + h - r);
+  s.lineTo(x, y + r);
+  s.quadraticCurveTo(x, y, x + r, y);
+  const geo = new THREE.ShapeGeometry(s, 8);
+  // UV aus der Lage: links/rechts wie die Oberfläche, hinten = oberer Bildrand
+  const pos = geo.attributes['position'] as THREE.BufferAttribute;
+  const uv = geo.attributes['uv'] as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    uv.setXY(i, (pos.getX(i) + w / 2) / w, (pos.getY(i) + h / 2) / h);
+  }
+  uv.needsUpdate = true;
+  geo.rotateX(-Math.PI / 2);
+  return geo;
 }
 
 /** Oberkante der Geometrie auf Höhe y legen. */

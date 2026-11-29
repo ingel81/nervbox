@@ -1,6 +1,6 @@
 # nervbox - Projektstatus
 
-**Stand:** 2026-11-28
+**Stand:** 2026-11-29
 
 ---
 
@@ -10,7 +10,8 @@
 
 - **Backend** (.NET 11, SQLite, SignalR) - Sound-Wiedergabe auf Pi, API, Auth
 - **Player** (Angular 22) - Web-UI zum Sounds abspielen, Chat, Stats
-- **Mixer** (Angular 22) - Audio-Editor zum Erstellen von Remixes
+- **Mixer** - zweites Gerät im Player (Bandmaschine zum Erstellen von Remixes, `/?view=mixer`);
+  das frühere eigene Repo `nervbox-mixer` ist abgelöst
 
 ---
 
@@ -124,8 +125,7 @@ Internet → Cloudflare (SSL, DDoS) → Cloudflare Tunnel → Unraid Docker → 
 ---
 
 ### Phase 8: Umzug auf Windows-Entwicklung (2026-11-26)
-- Entwicklung von Arch-Linux auf Windows umgezogen (`D:Source
-ervbox`)
+- Entwicklung von Arch-Linux auf Windows umgezogen (`D:\Source\nervbox`)
 - `deploy.ps1` / `start-dev.ps1` (+ `.bat`-Wrapper) ersetzen die Bash-Skripte – nur Windows-Bordmittel (ssh, scp, tar)
 - Deploy per SSH-Key statt Passwort, tar.gz-Übertragung, keine Löschungen auf dem Pi
 - Lokal: `PlaybackMode=Browser` in `appsettings.Development.json`
@@ -195,6 +195,63 @@ Jubiläumsedition „30 Jahre CABD“. Alles auf Branch `2026` (gepusht nach `or
 
 ---
 
+### Phase 10: Mixer als zweites Gerät im Player (2026-11-29)
+
+Der Mixer steht als gleich großes Gerät rechts neben der Nervbox auf dem Tisch. Konzept, Mockup und
+Tests: `../design/mixer-konzept/` (außerhalb des Repos).
+
+#### Shell (3D, Navigation, Backend)
+- **Zwei Geräte in einer Szene:** `DeckScene` mit `DeckUnit[]` (DOM-Oberseite, Gehäuse, Relief, eigene
+  Matrix). Beide Oberflächen liegen im selben Layout-Slot; in Ruhe ist nur das bediente Gerät sichtbar,
+  das andere bleibt aufgebaut (Zustand, Ton), aber ausgeblendet und `inert`.
+- **Kamerafahrt** (~1 s, mittig zurückgezogen) zwischen den Geräten – in der 3D-Ansicht und auch in der
+  flachen Ansicht (dort startet und endet sie mit der Identitätsmatrix: pixelgenau flach). Die Lampe
+  wandert mit; das nicht bediente Gerät trägt eine aufgedruckte Draufsicht.
+- **Nachbargerät** (3D-Ansicht): Das andere Gerät ragt am Bildrand als Streifen ins Bild – mit seiner
+  echten Oberfläche (das DOM bleibt projiziert, ist aber `inert`, `data-nb-rest`; keine aufgedruckte
+  Schein-Oberfläche mehr, die gibt es nur noch als Rückfall ohne geladenen Mixer). Ein Klick darauf
+  wechselt dorthin wie die Deck-Taste (`deck3d/deck-neighbor.ts`: unsichtbarer Knopf über dem Umriss
+  des Gehäuses, über dem Canvas und unter den Geräten). Hover: Hand, Schild „Zum Mixer“ / „Zur
+  Nervbox“, Gehäuse und Oberfläche hellen sich auf. Dafür stehen die Geräte näher beieinander
+  (`DeckScene.gap`). In der flachen Ansicht und während der Fahrt gibt es die Fläche nicht.
+- **Ladeanzeige und Vorladen:** `index.html` zeigt vom ersten Bild an ein LCD mit Fortschritt
+  (Inline-Stil und -Skript, braucht kein Bundle; `window.nbBoot`). `BootService` lädt unter der
+  Anzeige alles, was man zum Bedienen braucht – Sounds und Tags, das 3D-Modul, den Mixer samt seinem
+  Projekt – und meldet den echten Fortschritt („LADE SOUNDS … / LADE 3D-TISCH … / LADE MIXER … /
+  STELLE TISCH AUF … / BEREIT“). Erst dann startet das Intro bzw. steht die Oberfläche auf einmal
+  da; die 3D-Szene ist dann schon gebaut. Sperrt der Browser Ton, sitzt die Einschalt-Taste in der
+  Ladeanzeige (Laden läuft weiter). Avatare und GIFs laden erst danach (sie nähmen den Bundles auf
+  langsamer Leitung die Bandbreite). Scheitert der Mixer-Chunk, startet die Nervbox trotzdem.
+- **Intro mit zwei Geräten:** Nervbox und Mixer fallen kurz nacheinander (0,42 s) auf den Tisch,
+  beide mit echter Oberfläche, jedes mit eigenem Aufprall (zweiter Schlag leichter und trockener,
+  `IntroSound.impact2`), Staub, Wackler und Einschalt-Licht. Die Kamera zeigt anfangs beide und
+  endet wie bisher über der Nervbox.
+- **Fallback ohne 3D** (Safari/WebKit, schwache Geräte, Handy): seitliches Schieben im selben Slot;
+  `prefers-reduced-motion`: direkter Wechsel. Handy: Mixer als Vollbild, Taste MIXER in der Tastenreihe.
+- **Erstes Öffnen:** Der Mixer ist schon beim Start geladen (siehe Ladeanzeige) – der erste Wechsel
+  dauert nur die Fahrt. Nur wenn sein Chunk nicht laden konnte, steht ein dunkles Gehäuse da
+  („Neu laden“); kommt das Gerät später, schaltet es sich mit dem Einschalt-Licht des Intros ein.
+  Die 3D-Szene des Intros wird geparkt statt abgebaut.
+- **Navigation:** `ActiveDeviceService` (`openMixer(hashes)`, `openNervbox({ highlight })`,
+  `requestLogin()`), Adresse `/?view=mixer&sounds=h1,h2` per `pushState`, Browser-Zurück führt zur Nervbox,
+  Link öffnet direkt den Mixer. Deck-Taste MIXER, Pad-Menü „In Mixer“ und die Auswahl legen die Sounds
+  hintereinander aufs Band. Schnelltasten 1–9 sind am Mixer aus; die Willkommens-Tour pausiert dort.
+- **Chat-Bon „NEUER REMIX von X“** mit Abspiel-Knopf bei jedem Upload mit Tag `remixes` (Chat-Typ
+  `remix`, Sound-Hash in der Spalte `gif_url` – **keine Schemaänderung**). Das neue Pad liegt bei allen
+  ohne Neuladen auf der Platte.
+- **Upload-Limit 200 MB** (vorher faktisch ~28 MB durch Kestrel); die Länge ist frei.
+- **Instrumente** unter `/instruments/…` (Dev aus `../instruments`, Pi `wwwroot/instruments`), Alias
+  `/mixer/assets/instruments`.
+- **Alte Mixer-App abgebaut:** `/mixer…` leitet auf `/?view=mixer` um; kein Mixer-Build in `deploy.ps1`,
+  kein Mixer-Dev-Server in `start-dev.ps1`, kein `nervbox-mixer`-Repo mehr nötig.
+- Deck passt jetzt auch mit Auswahl („Abwählen“ + „In Mixer“) von 1024 bis 1440 px.
+
+#### Mixer-Gerät
+- Neu geschrieben unter `nervbox-player/src/app/mixer/` (Bandmaschine EINFACH/STUDIO, Web Audio nativ,
+  Autosave in IndexedDB, Upload als neues Pad). Der Mixer spielt nur im Browser – nie auf der Box.
+
+---
+
 ## Offene Ideen (für später)
 
 ### Credit-System (Phase 5)
@@ -218,15 +275,18 @@ Jubiläumsedition „30 Jahre CABD“. Alles auf Branch `2026` (gepusht nach `or
 │   ├── docs/                     # Diese Dokumentation
 │   ├── deploy.ps1                # Deployment Script (Windows)
 │   └── start-dev.ps1             # Dev Server Script (Windows)
-└── nervbox-mixer/                # Separates Repo (Audio-Editor)
+├── instruments/                  # Instrumente des Mixers (nicht versioniert)
+└── sounds/                       # Sound-Dateien (nicht versioniert)
 ```
+
+Der Mixer liegt im Player (`nervbox-player/src/app/mixer/`); das frühere Repo `nervbox-mixer` ist abgelöst.
 
 ### URLs (Production)
 
 | URL | Beschreibung |
 |-----|--------------|
 | https://nervbox.sgeht.net/ | Player |
-| https://nervbox.sgeht.net/mixer/ | Mixer |
+| https://nervbox.sgeht.net/?view=mixer | Mixer (Gerät im Player; `/mixer` leitet um) |
 | https://nervbox.sgeht.net/api/ | API |
 
 ---
@@ -235,7 +295,7 @@ Jubiläumsedition „30 Jahre CABD“. Alles auf Branch `2026` (gepusht nach `or
 
 ```bash
 # Entwicklung
-./start-dev.ps1 start   # Backend + Player + Mixer starten
+./start-dev.ps1 start   # Backend + Player starten (Mixer ist Teil des Players)
 ./start-dev.ps1 stop    # Alles stoppen
 
 # Deployment

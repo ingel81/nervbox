@@ -135,7 +135,8 @@ export class IntroSound {
   }
 
   /** Anflug-Rauschen, endet zum Aufprall (inSec ab jetzt). */
-  whoosh(inSec: number, dur: number): void {
+  /** Luftzug vor dem Aufprall; `level` 1 = Nervbox, kleiner = das leichtere zweite Gerät */
+  whoosh(inSec: number, dur: number, level = 1): void {
     const ctx = this.ctx;
     if (!ctx || !this.running || !this.noise) return;
     const at = ctx.currentTime + Math.max(0, inSec);
@@ -143,11 +144,11 @@ export class IntroSound {
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
     bp.Q.value = 1.4;
-    bp.frequency.setValueAtTime(180, at);
-    bp.frequency.exponentialRampToValueAtTime(1100, at + dur);
+    bp.frequency.setValueAtTime(level < 1 ? 240 : 180, at);
+    bp.frequency.exponentialRampToValueAtTime(level < 1 ? 1500 : 1100, at + dur);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, at);
-    g.gain.exponentialRampToValueAtTime(0.16, at + dur * 0.85);
+    g.gain.exponentialRampToValueAtTime(0.16 * level, at + dur * 0.85);
     g.gain.exponentialRampToValueAtTime(0.0001, at + dur + 0.03);
     src.connect(bp).connect(g);
     this.out(g);
@@ -275,6 +276,83 @@ export class IntroSound {
   }
 
   /** Leises "Klack" der Lampe. */
+  /**
+   * Aufprall des zweiten Geräts (Mixer), kurz nach der Nervbox. Bewusst ein anderer Schlag, kein
+   * Echo des ersten: leichter und trockener – höher gestimmt, kürzer, ohne das lange Rumpeln und
+   * ohne den Tiefbass, dafür mit mehr Anschlag.
+   */
+  impact2(inSec = 0): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.running || !this.noise) return;
+    const at = ctx.currentTime + Math.max(0, inSec);
+
+    // 1) Körper: kurzer Sinus-Drop, eine Quarte höher als der erste Schlag
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(155, at);
+    sub.frequency.exponentialRampToValueAtTime(62, at + 0.09);
+    sub.frequency.exponentialRampToValueAtTime(46, at + 0.35);
+    const subG = this.env(ctx, at, 0.62, 0.002, 0.5);
+    sub.connect(subG);
+    this.out(subG, false);
+    sub.start(at);
+    sub.stop(at + 0.7);
+
+    // 2) Punch in den Mitten
+    const body = ctx.createOscillator();
+    body.type = 'triangle';
+    body.frequency.setValueAtTime(260, at);
+    body.frequency.exponentialRampToValueAtTime(92, at + 0.07);
+    const bodyG = this.env(ctx, at, 0.42, 0.0015, 0.16);
+    body.connect(bodyG);
+    this.out(bodyG);
+    body.start(at);
+    body.stop(at + 0.24);
+
+    // 3) Tischplatte: höher und kürzer als beim ersten Schlag
+    const table = this.noiseSrc(ctx, at, 0.35);
+    const tbp = ctx.createBiquadFilter();
+    tbp.type = 'bandpass';
+    tbp.frequency.setValueAtTime(215, at);
+    tbp.frequency.exponentialRampToValueAtTime(160, at + 0.25);
+    tbp.Q.value = 2.6;
+    const tableG = this.env(ctx, at, 0.7, 0.002, 0.26);
+    table.connect(tbp).connect(tableG);
+    this.out(tableG);
+
+    // 4) Anschlag: Gehäuse-Klack und heller Kontakt
+    const crack = this.noiseSrc(ctx, at, 0.09);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 980;
+    bp.Q.value = 1.1;
+    const crackG = this.env(ctx, at, 0.5, 0.0008, 0.055);
+    crack.connect(bp).connect(crackG);
+    this.out(crackG);
+    const clack = this.noiseSrc(ctx, at, 0.03);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 3900;
+    const clackG = this.env(ctx, at, 0.24, 0.0006, 0.016);
+    clack.connect(hp).connect(clackG);
+    this.out(clackG);
+
+    // 5) zwei lose Teile klappern nach
+    for (const [dt, a] of [
+      [0.09, 0.09],
+      [0.16, 0.04],
+    ] as const) {
+      const c = this.noiseSrc(ctx, at + dt, 0.035);
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = 1500;
+      f.Q.value = 1.6;
+      const g = this.env(ctx, at + dt, a, 0.001, 0.026);
+      c.connect(f).connect(g);
+      this.out(g);
+    }
+  }
+
   lampClick(inSec = 0): void {
     const ctx = this.ctx;
     if (!ctx || !this.running || !this.noise) return;

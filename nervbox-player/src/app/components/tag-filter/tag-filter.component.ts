@@ -319,6 +319,13 @@ export class TagFilterComponent implements OnInit {
     this.searchQuery.set('');
   }
 
+  /** Alle Tag-Filter lösen (z. B. damit ein neues Pad sichtbar wird). */
+  clearSelection(): void {
+    if (!this._selectedTags().length) return;
+    this._selectedTags.set([]);
+    this.selectedTagsChange.emit([]);
+  }
+
   onTagSelected(event: MatAutocompleteSelectedEvent): void {
     const tag = event.option.value;
     // Add to visible tags and select it

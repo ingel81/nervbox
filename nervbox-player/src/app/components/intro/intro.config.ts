@@ -36,6 +36,11 @@ export function decideIntroMode(): IntroMode {
     return 'none';
   }
   if (readStorage(INTRO_FORCE_KEY) === 'fade') return 'fade';
+  // Link direkt in den Mixer (auch die alte Adresse /mixer): Das Intro zeigt die Nervbox –
+  // hier soll der Mixer ohne Umweg dastehen
+  if (/[?&]view=mixer\b/.test(location.search) || /^\/mixer(\/|$)/.test(location.pathname)) {
+    return 'fade';
+  }
   if (!hasWebGL() || isWeakDevice() || isWebKitEngine()) return 'fade';
   return '3d';
 }

@@ -3,7 +3,9 @@ import {
   input,
   output,
   computed,
+  effect,
   signal,
+  untracked,
   ChangeDetectionStrategy,
   ElementRef,
   AfterViewInit,
@@ -60,6 +62,7 @@ import { SoundCardComponent } from './sound-card.component';
                   [selectionMode]="selectionMode()"
                   [isSelected]="selectedHashes().includes(sound.hash)"
                   [playState]="padStates().get(sound.hash)"
+                  [flash]="flashHash() === sound.hash"
                   (playClick)="playSound.emit($event)"
                   (editClick)="editSound.emit($event)"
                   (toggleClick)="toggleSound.emit($event)"
@@ -89,6 +92,7 @@ import { SoundCardComponent } from './sound-card.component';
                   [selectionMode]="selectionMode()"
                   [isSelected]="selectedHashes().includes(sound.hash)"
                   [playState]="padStates().get(sound.hash)"
+                  [flash]="flashHash() === sound.hash"
                   (playClick)="playSound.emit($event)"
                   (editClick)="editSound.emit($event)"
                   (toggleClick)="toggleSound.emit($event)"
@@ -196,6 +200,11 @@ export class SoundGridComponent implements AfterViewInit, OnDestroy {
   readonly selectedHashes = input<string[]>([]);
   /** Top-Sounds groß zeigen (nur bei Sortierung „Meistgespielt“ ohne Filter) */
   readonly showFeatured = input<boolean>(false);
+  /**
+   * Pad in den Blick holen und aufblinken lassen (neues Pad nach der Rückkehr vom Mixer).
+   * `at` macht jede Anforderung eindeutig.
+   */
+  readonly reveal = input<{ hash: string; at: number } | null>(null);
 
   readonly playSound = output<Sound>();
   readonly editSound = output<Sound>();
@@ -207,6 +216,10 @@ export class SoundGridComponent implements AfterViewInit, OnDestroy {
   private readonly nowPlaying = inject(NowPlayingService);
   private readonly columnsCount = signal(6);
   private resizeObserver: ResizeObserver | null = null;
+  /** Pad, das gerade aufblinkt */
+  readonly flashHash = signal<string | null>(null);
+  private revealedAt = 0;
+  private flashTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly padStates = this.nowPlaying.padStates;
   readonly gridColumns = computed(() => `repeat(${this.columnsCount()}, minmax(0, 1fr))`);
@@ -254,6 +267,43 @@ export class SoundGridComponent implements AfterViewInit, OnDestroy {
   /** Wenige Treffer: großes CABD leuchtet stärker durch */
   readonly fewResults = computed(() => this.filteredSounds().length < this.columnsCount() * 2);
 
+  constructor() {
+    // Wartet, bis das Pad in der (gefilterten, neu geladenen) Liste steht
+    effect(() => {
+      const r = this.reveal();
+      if (!r || r.at === this.revealedAt) return;
+      const index = this.filteredSounds().findIndex((s) => s.hash === r.hash);
+      if (index < 0) return;
+      this.revealedAt = r.at;
+      untracked(() => this.scrollToSound(index, r.hash));
+    });
+  }
+
+  /** Pad mittig in die Platte scrollen, dann aufblinken lassen. */
+  private scrollToSound(index: number, hash: string): void {
+    const featured = this.featured().length;
+    const row = index < featured ? -1 : Math.floor((index - featured) / this.columnsCount());
+    // zwei Bilder warten: Liste und Spaltenzahl sind dann gerendert
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const host = this.hostEl.nativeElement as HTMLElement;
+        const scroller = host.querySelector<HTMLElement>('.grid-scroll');
+        if (scroller) {
+          const head = featured ? this.featuredHeight() + 14 : 0;
+          const top =
+            row < 0
+              ? 0
+              : head + row * this.rowHeight - (scroller.clientHeight - this.rowHeight) / 2;
+          const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          scroller.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' });
+        }
+        this.flashHash.set(hash);
+        if (this.flashTimer) clearTimeout(this.flashTimer);
+        this.flashTimer = setTimeout(() => this.flashHash.set(null), 3200);
+      }),
+    );
+  }
+
   ngAfterViewInit(): void {
     const el = this.hostEl.nativeElement as HTMLElement;
     const calc = () => {
@@ -272,6 +322,7 @@ export class SoundGridComponent implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.resizeObserver?.disconnect();
+    if (this.flashTimer) clearTimeout(this.flashTimer);
   }
 
   /** Lampe steht oben links: Pads dort bekommen mehr Streulicht */
