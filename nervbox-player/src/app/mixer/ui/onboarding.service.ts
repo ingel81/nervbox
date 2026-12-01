@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { AuthService } from '../../core/services/auth.service';
 import { SoundService } from '../../core/services/sound.service';
 import { SourceStore } from '../engine/sources.service';
@@ -62,6 +62,10 @@ export class MixerOnboarding {
   private readonly ui = inject(MixerUi);
 
   private tour: { cancel(): void; isActive(): boolean } | null = null;
+  /** Läuft gerade eine Tour? (Der Anmelde-Hinweis tritt dann zurück.) */
+  readonly touring = signal(false);
+  /** Die Tour lief in dieser Sitzung schon für einen nicht eingeloggten Besucher */
+  private guestSeen = false;
 
   private key(): string {
     const user = this.auth.currentUser()?.username;
@@ -102,8 +106,11 @@ export class MixerOnboarding {
    * Beispielprojekt aufs leere Band legen: drei kurze Sounds auf Spur 1, zwei auf Spur 2 und ein
    * langer leise darunter – genommen werden die meistgespielten der Box. Fehlt ein Sound oder
    * lässt er sich nicht laden, wird er übersprungen. Liefert, ob etwas auf dem Band liegt.
+   *
+   * `guest`: Vorführstück für nicht eingeloggte Besucher. Es liegt nur im Speicher (ohne
+   * Rückgängig-Schritt) und hinterlässt keinen Merker – nach dem Login kommt das echte Projekt.
    */
-  async buildExample(): Promise<boolean> {
+  async buildExample(opts: { guest?: boolean } = {}): Promise<boolean> {
     const pool = this.sounds
       .sounds()
       .filter((s) => s.enabled && s.durationMs > 300)
@@ -164,6 +171,11 @@ export class MixerOnboarding {
     }
     if (placed === 0 || this.store.project() !== base) return false;
     const example = project;
+    if (opts.guest) {
+      this.store.load({ ...example, name: 'Beispiel' });
+      this.ui.zoomAll();
+      return true;
+    }
     this.store.apply('BEISPIEL', () => example);
     this.ui.zoomAll();
     try {
@@ -174,8 +186,25 @@ export class MixerOnboarding {
     return true;
   }
 
-  /** Tour starten (einmal). `onStep` meldet den Schritt fürs LCD. */
-  async startTour(onStep: (index: number, total: number, title: string) => void): Promise<void> {
+  /**
+   * Sah der Besucher die Tour schon ausgeloggt (in dieser Sitzung)? Dann gilt sie nach dem Login
+   * als gesehen und wird für den Benutzer gemerkt, statt gleich noch einmal zu laufen.
+   */
+  adoptGuestTour(): boolean {
+    if (!this.guestSeen) return false;
+    this.markSeen();
+    return true;
+  }
+
+  /**
+   * Tour starten (einmal). `onStep` meldet den Schritt fürs LCD. `guest`: für nicht eingeloggte
+   * Besucher auf der gesperrten Oberfläche – gemerkt wird das nur bis zum Neuladen, nichts landet
+   * im localStorage.
+   */
+  async startTour(
+    onStep: (index: number, total: number, title: string) => void,
+    opts: { guest?: boolean } = {},
+  ): Promise<void> {
     if (this.tour?.isActive()) return;
     const { default: Shepherd } = await import('shepherd.js');
     const tour = new Shepherd.Tour({
@@ -208,13 +237,16 @@ export class MixerOnboarding {
       });
     });
     const finish = () => {
-      this.markSeen();
+      if (opts.guest) this.guestSeen = true;
+      else this.markSeen();
       this.tour = null;
+      this.touring.set(false);
       this.ui.gesture.set(null);
     };
     tour.on('complete', finish);
     tour.on('cancel', finish);
     this.tour = tour;
+    this.touring.set(true);
     tour.start();
   }
 

@@ -55,7 +55,7 @@ function readSort(): StoredSort {
   return out;
 }
 
-export type DrawerTab = 'pads' | 'own' | 'inst' | 'mods';
+export type DrawerTab = 'pads' | 'own' | 'inst' | 'mods' | 'beat';
 export type PhoneTab = 'pads' | 'clip' | 'levels';
 
 /** Was das LCD während einer Geste oder kurz danach zeigt (ersetzt die Grundanzeige). */
@@ -305,7 +305,7 @@ export class MixerUi {
     });
     try {
       const tab = localStorage.getItem(TAB_KEY);
-      if (tab === 'pads' || tab === 'own' || tab === 'inst' || tab === 'mods')
+      if (tab === 'pads' || tab === 'own' || tab === 'inst' || tab === 'mods' || tab === 'beat')
         this.drawerTab.set(tab);
     } catch {
       /* egal */

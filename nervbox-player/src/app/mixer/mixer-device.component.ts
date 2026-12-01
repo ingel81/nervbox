@@ -36,6 +36,7 @@ import {
 import { setClipGain, setFade, setMaster, setTrack } from './state/project.ops';
 import { ProjectStore } from './state/project.store';
 import { MixerActions } from './ui/actions.service';
+import { MixerBeats } from './ui/beat.service';
 import { DrawerComponent } from './ui/drawer.component';
 import { FaderComponent } from './ui/fader.component';
 import {
@@ -70,6 +71,7 @@ const TIPS_SIMPLE = [
   'TIPP: OBERE ECKE EINES CLIPS ZIEHEN = BLENDE',
   'TIPP: STRG+D DOPPELT DEN CLIP NAHTLOS',
   'TIPP: STRG+Z NIMMT ALLES ZURÜCK',
+  'TIPP: BEAT-GENERATOR IN DER SCHUBLADE BAUT DEN BEAT',
   'TIPP: MEHR SPUREN UND EFFEKTE? AUF STUDIO KIPPEN',
 ];
 const TIPS_PHONE = [
@@ -84,6 +86,7 @@ const TIPS_STUDIO = [
   'ALT+ZIEHEN = KOPIE · PFEILE = SCHIEBEN',
   'TIPP: MIT DER MAUS EIN LASSO UM CLIPS ZIEHEN',
   'TIPP: L = LOOP · KLAMMER IM LINEAL ZIEHEN',
+  'TIPP: BEAT-GENERATOR · EIN KLICK = EIN BEAT',
   'TIPP: STRG+MAUSRAD = ZOOM AM ZEIGER',
   'TIPP: FX AM SPURZUG ÖFFNET DIE KETTE DER SPUR',
   'TIPP: UMSCHALT BEIM ZIEHEN = OHNE RASTER',
@@ -160,441 +163,437 @@ export const mixerDeviceReady: Promise<void> = new Promise<void>((resolve) => {
         <span class="nk-screw nk-screw--br" aria-hidden="true"></span>
       }
 
-      @if (!loggedIn()) {
-        <header class="nk-deck mx-deck">
-          <div class="nk-logo">
-            <span class="nk-logo__stripes" aria-hidden="true">
-              <span class="nk-logo__stripe"></span>
-              <span class="nk-logo__stripe nk-logo__stripe--2"></span>
-              <span class="nk-logo__stripe nk-logo__stripe--3"></span>
-              <span class="nk-logo__stripe nk-logo__stripe--4"></span>
-              <span class="nk-logo__stripe nk-logo__stripe--5"></span>
-            </span>
-            <span class="nk-logo__word">MIXER</span>
-            <span class="nk-logo__sub">NERVBOX · BANDMASCHINE</span>
-          </div>
-          <div class="nk-toolkey mx-tk">
-            <span class="nk-led" aria-hidden="true"></span>
-            <button type="button" class="nk-key" (click)="actions.toNervbox()">
-              <app-mx-icon name="back" [size]="16" /> NERVBOX
-            </button>
-            <span class="nk-toolkey__label">Zurück zum Gerät</span>
-          </div>
-        </header>
-        <div class="mx-body">
-          <div class="mx-gate" role="group" aria-label="Anmeldung nötig">
-            <span class="mx-gate__title">Der Mixer ist nur für eingeloggte Benutzer.</span>
-            <span class="mx-gate__text">Melde dich an, dann geht es hier weiter.</span>
-            <button type="button" class="nk-key nk-key--accent" (click)="login()">ANMELDEN</button>
-          </div>
-        </div>
-      } @else if (phone()) {
-        <header class="mp-row mp-top">
-          <button
-            type="button"
-            class="nk-key nk-key--icon mp-back"
-            aria-label="Zurück zur Nervbox"
-            (click)="actions.toNervbox()"
-          >
-            <app-mx-icon name="back" [size]="18" />
-          </button>
-          <app-mx-lcd [view]="lcd()" [compact]="true" />
-          <app-mx-send [phone]="true" />
-        </header>
-        <app-mx-tape [phone]="true" [landscape]="land()" />
-        <div class="mp-row mp-transport">
-          <button
-            type="button"
-            class="nk-key nk-key--icon"
-            aria-label="Zum Anfang"
-            (click)="actions.toStart()"
-          >
-            <app-mx-icon name="start" [size]="20" />
-          </button>
-          <button
-            type="button"
-            class="nk-key mp-play"
-            [class.nk-key--live]="engine.playing()"
-            [attr.aria-pressed]="engine.playing()"
-            (click)="actions.togglePlay()"
-          >
-            <app-mx-icon [name]="engine.playing() ? 'pause' : 'play'" [size]="18" />
-            <span class="mp-play__text">{{ engine.playing() ? 'PAUSE' : 'START' }}</span>
-          </button>
-          <button
-            type="button"
-            class="nk-key nk-key--icon"
-            aria-label="Stopp"
-            (click)="actions.stop()"
-          >
-            <app-mx-icon name="stop" [size]="20" />
-          </button>
-          <button
-            type="button"
-            class="nk-key nk-key--round mp-rec"
-            [class.nk-key--rec-on]="recording()"
-            [attr.aria-label]="recording() ? 'Aufnahme beenden' : 'Mikrofon aufnehmen'"
-            (click)="actions.toggleRecord()"
-          >
-            <app-mx-icon name="mic" [size]="20" />
-          </button>
-          <button
-            type="button"
-            class="nk-key nk-key--icon"
-            aria-label="Rückgängig"
-            [class.nk-key--disabled]="!store.canUndo()"
-            (click)="actions.undo()"
-          >
-            <app-mx-icon name="undo" [size]="18" />
-          </button>
-          <button
-            type="button"
-            class="nk-key nk-key--icon"
-            aria-label="Wiederholen"
-            [class.nk-key--disabled]="!store.canRedo()"
-            (click)="actions.redo()"
-          >
-            <app-mx-icon name="redo" [size]="18" />
-          </button>
-        </div>
-        <div class="nk-panel mp-sheet" aria-label="Schublade">
-          <span class="mp-sheet__grip" aria-hidden="true"></span>
-          <div class="mp-sheet__head">
-            <div class="nk-tabs" role="tablist">
-              @for (t of phoneTabs; track t.id) {
-                <button
-                  type="button"
-                  role="tab"
-                  class="nk-tabs__tab"
-                  [class.nk-tabs__tab--on]="ui.phoneTab() === t.id"
-                  [attr.aria-selected]="ui.phoneTab() === t.id"
-                  (click)="ui.phoneTab.set(t.id)"
-                >
-                  {{ t.label }}
-                </button>
-              }
-            </div>
-            @if (ui.phoneTab() === 'pads') {
-              <button
-                type="button"
-                class="nk-key nk-key--sm nk-key--accent mp-add"
-                [class.nk-key--disabled]="!ui.armed()"
-                (click)="addArmed()"
-              >
-                + AUFS BAND
-              </button>
-            } @else if (ui.phoneTab() === 'clip' && selected()) {
-              <span class="mx-group__for mp-for"
-                >{{ selected()!.name }} · {{ selectedLength() }}</span
-              >
-            }
-          </div>
-          @switch (ui.phoneTab()) {
-            @case ('pads') {
-              <app-mx-drawer [phone]="true" />
-            }
-            @case ('clip') {
-              @if (selected(); as clip) {
-                <div class="mp-sub">
-                  <span class="nk-label">Effekt · kurz = bleibt · halten = vorhören</span>
-                </div>
-                <div class="mp-fxgrid">
-                  @for (k of fxKeys(); track k.id) {
-                    <div class="nk-toolkey">
-                      <span
-                        class="nk-led"
-                        [class.nk-led--other]="k.preview"
-                        [class.nk-led--own]="k.on && !k.preview"
-                        aria-hidden="true"
-                      ></span>
-                      <button
-                        type="button"
-                        class="nk-key"
-                        [class.nk-key--preview]="k.preview"
-                        [class.nk-key--on]="k.on && !k.preview"
-                        [attr.aria-label]="k.label"
-                        [attr.aria-pressed]="k.on"
-                        (pointerdown)="fxDown($event, k.id)"
-                        (pointerup)="actions.fxKeyUp()"
-                        (pointercancel)="actions.fxKeyUp(true)"
-                      >
-                        <app-mx-icon [name]="k.icon" [size]="20" />
-                      </button>
-                      <span class="nk-toolkey__label">{{ k.label }}</span>
-                    </div>
-                  }
-                </div>
-                <div class="mp-fxgrid">
-                  <div class="nk-toolkey">
-                    <span class="nk-led" aria-hidden="true"></span>
-                    <button
-                      type="button"
-                      class="nk-key"
-                      aria-label="Schere"
-                      (click)="actions.split()"
-                    >
-                      <app-mx-icon name="scissors" [size]="20" />
-                    </button>
-                    <span class="nk-toolkey__label">Schere</span>
-                  </div>
-                  <div class="nk-toolkey">
-                    <span class="nk-led" aria-hidden="true"></span>
-                    <button
-                      type="button"
-                      class="nk-key"
-                      aria-label="Doppeln"
-                      (click)="actions.duplicate()"
-                    >
-                      <app-mx-icon name="duplicate" [size]="20" />
-                    </button>
-                    <span class="nk-toolkey__label">Doppeln</span>
-                  </div>
-                  <div class="nk-toolkey">
-                    <span class="nk-led" aria-hidden="true"></span>
-                    <button
-                      type="button"
-                      class="nk-key"
-                      aria-label="Löschen"
-                      (click)="actions.delete()"
-                    >
-                      <app-mx-icon name="trash" [size]="20" />
-                    </button>
-                    <span class="nk-toolkey__label">Löschen</span>
-                  </div>
-                </div>
-                <div class="mp-sub">
-                  <span class="nk-label">Blende</span>
-                  <span class="nk-label">Clip-Pegel · {{ percent(clip.gain) }}</span>
-                </div>
-                <div class="mp-clipline">
-                  <button
-                    type="button"
-                    class="nk-key nk-key--sm mp-fade"
-                    [class.nk-key--on]="clip.fadeIn > 0"
-                    [attr.aria-pressed]="clip.fadeIn > 0"
-                    (click)="toggleFade('in')"
-                  >
-                    EINBLENDEN
-                  </button>
-                  <button
-                    type="button"
-                    class="nk-key nk-key--sm mp-fade"
-                    [class.nk-key--on]="clip.fadeOut > 0"
-                    [attr.aria-pressed]="clip.fadeOut > 0"
-                    (click)="toggleFade('out')"
-                  >
-                    AUSBLENDEN
-                  </button>
-                  <app-mx-fader
-                    [pos]="gainPos(clip.gain)"
-                    label="Clip-Pegel"
-                    [value]="percent(clip.gain)"
-                    (gestureStart)="store.begin('CLIP-PEGEL')"
-                    (move)="clipGain($event)"
-                    (gestureEnd)="store.commit()"
-                    (resetValue)="clipGain(unity)"
-                  />
-                </div>
-              } @else {
-                <p class="mp-note">
-                  Erst einen Clip auf dem Band antippen – dann stehen hier Effekte, Schere und
-                  Blenden.
-                </p>
-              }
-            }
-            @case ('levels') {
-              <div class="mp-levels">
-                @for (t of project().tracks; track t.id; let i = $index) {
-                  <div class="mp-level">
-                    <span class="nk-track__num">{{ i + 1 }}</span>
-                    <button
-                      type="button"
-                      class="nk-minikey"
-                      [class.nk-minikey--mute-on]="t.mute"
-                      [attr.aria-pressed]="t.mute"
-                      [attr.aria-label]="'Spur ' + (i + 1) + ' stumm'"
-                      (click)="actions.toggleMute(t.id)"
-                    >
-                      M
-                    </button>
-                    <app-mx-fader
-                      [pos]="t.gain"
-                      [muted]="t.mute"
-                      [label]="'Lautstärke Spur ' + (i + 1)"
-                      [value]="db(t.gain)"
-                      (gestureStart)="store.begin('LAUTSTÄRKE')"
-                      (move)="trackGain(t.id, $event)"
-                      (gestureEnd)="store.commit()"
-                      (resetValue)="trackGain(t.id, unity)"
-                    />
-                    <app-mx-meter [source]="t.id" [segments]="8" extraClass="mp-meter" />
-                  </div>
-                }
-                <div class="mp-level mp-level--master">
-                  <span class="nk-label">Master</span>
-                  <app-mx-fader
-                    [pos]="project().master.gain"
-                    label="Gesamtlautstärke"
-                    [value]="db(project().master.gain)"
-                    (gestureStart)="store.begin('GESAMTLAUTSTÄRKE')"
-                    (move)="masterGain($event)"
-                    (gestureEnd)="store.commit()"
-                    (resetValue)="masterGain(unity)"
-                  />
-                  <app-mx-meter source="L" [segments]="8" extraClass="mp-meter" />
-                  <app-mx-meter source="R" [segments]="8" extraClass="mp-meter" />
-                </div>
-                <p class="mp-note">
-                  Hörst nur du: Der Mixer spielt im Browser. Die Box bleibt still.
-                </p>
-              </div>
-            }
-          }
-        </div>
-      } @else {
-        <header class="nk-deck mx-deck">
-          <div class="nk-logo">
-            <span class="nk-logo__stripes" aria-hidden="true">
-              <span class="nk-logo__stripe"></span>
-              <span class="nk-logo__stripe nk-logo__stripe--2"></span>
-              <span class="nk-logo__stripe nk-logo__stripe--3"></span>
-              <span class="nk-logo__stripe nk-logo__stripe--4"></span>
-              <span class="nk-logo__stripe nk-logo__stripe--5"></span>
-            </span>
-            <span class="nk-logo__word">MIXER</span>
-            <span class="nk-logo__sub">NERVBOX · {{ studio() ? 'STUDIO' : 'BANDMASCHINE' }}</span>
-          </div>
-          <div class="nk-toolkey mx-tk">
-            <span class="nk-led" aria-hidden="true"></span>
+      <!-- Ohne Login steht die echte Oberfläche da, nur gesperrt (inert); darüber der Hinweis -->
+      <div class="mx-surface" [inert]="!loggedIn()">
+        @if (phone()) {
+          <header class="mp-row mp-top">
             <button
               type="button"
-              class="nk-key mx-back"
+              class="nk-key nk-key--icon mp-back"
               aria-label="Zurück zur Nervbox"
               (click)="actions.toNervbox()"
             >
-              <app-mx-icon name="back" [size]="16" /><span class="mx-back__text"> NERVBOX</span>
+              <app-mx-icon name="back" [size]="18" />
             </button>
-            <span class="nk-toolkey__label">Zurück zum Gerät</span>
+            <app-mx-lcd [view]="lcd()" [compact]="true" />
+            <app-mx-send [phone]="true" />
+          </header>
+          <app-mx-tape [phone]="true" [landscape]="land()" />
+          <div class="mp-row mp-transport">
+            <button
+              type="button"
+              class="nk-key nk-key--icon"
+              aria-label="Zum Anfang"
+              (click)="actions.toStart()"
+            >
+              <app-mx-icon name="start" [size]="20" />
+            </button>
+            <button
+              type="button"
+              class="nk-key mp-play"
+              [class.nk-key--live]="engine.playing()"
+              [attr.aria-pressed]="engine.playing()"
+              (click)="actions.togglePlay()"
+            >
+              <app-mx-icon [name]="engine.playing() ? 'pause' : 'play'" [size]="18" />
+              <span class="mp-play__text">{{ engine.playing() ? 'PAUSE' : 'START' }}</span>
+            </button>
+            <button
+              type="button"
+              class="nk-key nk-key--icon"
+              aria-label="Stopp"
+              (click)="actions.stop()"
+            >
+              <app-mx-icon name="stop" [size]="20" />
+            </button>
+            <button
+              type="button"
+              class="nk-key nk-key--round mp-rec"
+              [class.nk-key--rec-on]="recording()"
+              [attr.aria-label]="recording() ? 'Aufnahme beenden' : 'Mikrofon aufnehmen'"
+              (click)="actions.toggleRecord()"
+            >
+              <app-mx-icon name="mic" [size]="20" />
+            </button>
+            <button
+              type="button"
+              class="nk-key nk-key--icon"
+              aria-label="Rückgängig"
+              [class.nk-key--disabled]="!store.canUndo()"
+              (click)="actions.undo()"
+            >
+              <app-mx-icon name="undo" [size]="18" />
+            </button>
+            <button
+              type="button"
+              class="nk-key nk-key--icon"
+              aria-label="Wiederholen"
+              [class.nk-key--disabled]="!store.canRedo()"
+              (click)="actions.redo()"
+            >
+              <app-mx-icon name="redo" [size]="18" />
+            </button>
           </div>
-          <app-mx-lcd [view]="lcd()" />
-          <span class="mx-spacer"></span>
-          <div class="mx-deck__tools">
-            <div class="nk-toolkey nk-toolkey--wide">
+          <div class="nk-panel mp-sheet" aria-label="Schublade">
+            <span class="mp-sheet__grip" aria-hidden="true"></span>
+            <div class="mp-sheet__head">
+              <div class="nk-tabs" role="tablist">
+                @for (t of phoneTabs; track t.id) {
+                  <button
+                    type="button"
+                    role="tab"
+                    class="nk-tabs__tab"
+                    [class.nk-tabs__tab--on]="ui.phoneTab() === t.id"
+                    [attr.aria-selected]="ui.phoneTab() === t.id"
+                    (click)="ui.phoneTab.set(t.id)"
+                  >
+                    {{ t.label }}
+                  </button>
+                }
+              </div>
+              @if (ui.phoneTab() === 'pads') {
+                <button
+                  type="button"
+                  class="nk-key nk-key--sm nk-key--accent mp-add"
+                  [class.nk-key--disabled]="!ui.armed()"
+                  (click)="addArmed()"
+                >
+                  + AUFS BAND
+                </button>
+              } @else if (ui.phoneTab() === 'clip' && selected()) {
+                <span class="mx-group__for mp-for"
+                  >{{ selected()!.name }} · {{ selectedLength() }}</span
+                >
+              }
+            </div>
+            @switch (ui.phoneTab()) {
+              @case ('pads') {
+                <app-mx-drawer [phone]="true" />
+              }
+              @case ('clip') {
+                @if (selected(); as clip) {
+                  <div class="mp-sub">
+                    <span class="nk-label">Effekt · kurz = bleibt · halten = vorhören</span>
+                  </div>
+                  <div class="mp-fxgrid">
+                    @for (k of fxKeys(); track k.id) {
+                      <div class="nk-toolkey">
+                        <span
+                          class="nk-led"
+                          [class.nk-led--other]="k.preview"
+                          [class.nk-led--own]="k.on && !k.preview"
+                          aria-hidden="true"
+                        ></span>
+                        <button
+                          type="button"
+                          class="nk-key"
+                          [class.nk-key--preview]="k.preview"
+                          [class.nk-key--on]="k.on && !k.preview"
+                          [attr.aria-label]="k.label"
+                          [attr.aria-pressed]="k.on"
+                          (pointerdown)="fxDown($event, k.id)"
+                          (pointerup)="actions.fxKeyUp()"
+                          (pointercancel)="actions.fxKeyUp(true)"
+                        >
+                          <app-mx-icon [name]="k.icon" [size]="20" />
+                        </button>
+                        <span class="nk-toolkey__label">{{ k.label }}</span>
+                      </div>
+                    }
+                  </div>
+                  <div class="mp-fxgrid">
+                    <div class="nk-toolkey">
+                      <span class="nk-led" aria-hidden="true"></span>
+                      <button
+                        type="button"
+                        class="nk-key"
+                        aria-label="Schere"
+                        (click)="actions.split()"
+                      >
+                        <app-mx-icon name="scissors" [size]="20" />
+                      </button>
+                      <span class="nk-toolkey__label">Schere</span>
+                    </div>
+                    <div class="nk-toolkey">
+                      <span class="nk-led" aria-hidden="true"></span>
+                      <button
+                        type="button"
+                        class="nk-key"
+                        aria-label="Doppeln"
+                        (click)="actions.duplicate()"
+                      >
+                        <app-mx-icon name="duplicate" [size]="20" />
+                      </button>
+                      <span class="nk-toolkey__label">Doppeln</span>
+                    </div>
+                    <div class="nk-toolkey">
+                      <span class="nk-led" aria-hidden="true"></span>
+                      <button
+                        type="button"
+                        class="nk-key"
+                        aria-label="Löschen"
+                        (click)="actions.delete()"
+                      >
+                        <app-mx-icon name="trash" [size]="20" />
+                      </button>
+                      <span class="nk-toolkey__label">Löschen</span>
+                    </div>
+                  </div>
+                  <div class="mp-sub">
+                    <span class="nk-label">Blende</span>
+                    <span class="nk-label">Clip-Pegel · {{ percent(clip.gain) }}</span>
+                  </div>
+                  <div class="mp-clipline">
+                    <button
+                      type="button"
+                      class="nk-key nk-key--sm mp-fade"
+                      [class.nk-key--on]="clip.fadeIn > 0"
+                      [attr.aria-pressed]="clip.fadeIn > 0"
+                      (click)="toggleFade('in')"
+                    >
+                      EINBLENDEN
+                    </button>
+                    <button
+                      type="button"
+                      class="nk-key nk-key--sm mp-fade"
+                      [class.nk-key--on]="clip.fadeOut > 0"
+                      [attr.aria-pressed]="clip.fadeOut > 0"
+                      (click)="toggleFade('out')"
+                    >
+                      AUSBLENDEN
+                    </button>
+                    <app-mx-fader
+                      [pos]="gainPos(clip.gain)"
+                      label="Clip-Pegel"
+                      [value]="percent(clip.gain)"
+                      (gestureStart)="store.begin('CLIP-PEGEL')"
+                      (move)="clipGain($event)"
+                      (gestureEnd)="store.commit()"
+                      (resetValue)="clipGain(unity)"
+                    />
+                  </div>
+                } @else {
+                  <p class="mp-note">
+                    Erst einen Clip auf dem Band antippen – dann stehen hier Effekte, Schere und
+                    Blenden.
+                  </p>
+                }
+              }
+              @case ('levels') {
+                <div class="mp-levels">
+                  @for (t of project().tracks; track t.id; let i = $index) {
+                    <div class="mp-level">
+                      <span class="nk-track__num">{{ i + 1 }}</span>
+                      <button
+                        type="button"
+                        class="nk-minikey"
+                        [class.nk-minikey--mute-on]="t.mute"
+                        [attr.aria-pressed]="t.mute"
+                        [attr.aria-label]="'Spur ' + (i + 1) + ' stumm'"
+                        (click)="actions.toggleMute(t.id)"
+                      >
+                        M
+                      </button>
+                      <app-mx-fader
+                        [pos]="t.gain"
+                        [muted]="t.mute"
+                        [label]="'Lautstärke Spur ' + (i + 1)"
+                        [value]="db(t.gain)"
+                        (gestureStart)="store.begin('LAUTSTÄRKE')"
+                        (move)="trackGain(t.id, $event)"
+                        (gestureEnd)="store.commit()"
+                        (resetValue)="trackGain(t.id, unity)"
+                      />
+                      <app-mx-meter [source]="t.id" [segments]="8" extraClass="mp-meter" />
+                    </div>
+                  }
+                  <div class="mp-level mp-level--master">
+                    <span class="nk-label">Master</span>
+                    <app-mx-fader
+                      [pos]="project().master.gain"
+                      label="Gesamtlautstärke"
+                      [value]="db(project().master.gain)"
+                      (gestureStart)="store.begin('GESAMTLAUTSTÄRKE')"
+                      (move)="masterGain($event)"
+                      (gestureEnd)="store.commit()"
+                      (resetValue)="masterGain(unity)"
+                    />
+                    <app-mx-meter source="L" [segments]="8" extraClass="mp-meter" />
+                    <app-mx-meter source="R" [segments]="8" extraClass="mp-meter" />
+                  </div>
+                  <p class="mp-note">
+                    Hörst nur du: Der Mixer spielt im Browser. Die Box bleibt still.
+                  </p>
+                </div>
+              }
+            }
+          </div>
+        } @else {
+          <header class="nk-deck mx-deck">
+            <div class="nk-logo">
+              <span class="nk-logo__stripes" aria-hidden="true">
+                <span class="nk-logo__stripe"></span>
+                <span class="nk-logo__stripe nk-logo__stripe--2"></span>
+                <span class="nk-logo__stripe nk-logo__stripe--3"></span>
+                <span class="nk-logo__stripe nk-logo__stripe--4"></span>
+                <span class="nk-logo__stripe nk-logo__stripe--5"></span>
+              </span>
+              <span class="nk-logo__word">MIXER</span>
+              <span class="nk-logo__sub">NERVBOX · {{ studio() ? 'STUDIO' : 'BANDMASCHINE' }}</span>
+            </div>
+            <div class="nk-toolkey mx-tk">
               <span class="nk-led" aria-hidden="true"></span>
               <button
                 type="button"
-                class="nk-key nk-key--icon"
-                [class.nk-key--disabled]="!store.canUndo()"
-                aria-label="Rückgängig (Strg+Z)"
-                (click)="actions.undo()"
+                class="nk-key mx-back"
+                aria-label="Zurück zur Nervbox"
+                (click)="actions.toNervbox()"
               >
-                <app-mx-icon name="undo" />
+                <app-mx-icon name="back" [size]="16" /><span class="mx-back__text"> NERVBOX</span>
               </button>
-              <span class="nk-toolkey__label">Rückgängig</span>
+              <span class="nk-toolkey__label">Zurück zum Gerät</span>
             </div>
-            <div class="nk-toolkey nk-toolkey--wide">
-              <span class="nk-led" aria-hidden="true"></span>
-              <button
-                type="button"
-                class="nk-key nk-key--icon"
-                [class.nk-key--disabled]="!store.canRedo()"
-                aria-label="Wiederholen (Strg+Y)"
-                (click)="actions.redo()"
-              >
-                <app-mx-icon name="redo" />
-              </button>
-              <span class="nk-toolkey__label">Wiederholen</span>
+            <app-mx-lcd [view]="lcd()" />
+            <span class="mx-spacer"></span>
+            <div class="mx-deck__tools">
+              <div class="nk-toolkey nk-toolkey--wide">
+                <span class="nk-led" aria-hidden="true"></span>
+                <button
+                  type="button"
+                  class="nk-key nk-key--icon"
+                  [class.nk-key--disabled]="!store.canUndo()"
+                  aria-label="Rückgängig (Strg+Z)"
+                  (click)="actions.undo()"
+                >
+                  <app-mx-icon name="undo" />
+                </button>
+                <span class="nk-toolkey__label">Rückgängig</span>
+              </div>
+              <div class="nk-toolkey nk-toolkey--wide">
+                <span class="nk-led" aria-hidden="true"></span>
+                <button
+                  type="button"
+                  class="nk-key nk-key--icon"
+                  [class.nk-key--disabled]="!store.canRedo()"
+                  aria-label="Wiederholen (Strg+Y)"
+                  (click)="actions.redo()"
+                >
+                  <app-mx-icon name="redo" />
+                </button>
+                <span class="nk-toolkey__label">Wiederholen</span>
+              </div>
             </div>
-          </div>
-          <div class="nk-mode" [class.nk-mode--studio]="studio()" data-tour="mx-mode">
-            <span class="nk-label">Modus</span>
-            <div class="nk-mode__row">
-              <button
-                type="button"
-                class="nk-mode__opt"
-                [class.nk-mode__opt--on]="!studio()"
-                (click)="actions.setMode('einfach')"
-              >
-                <span class="nk-led" [class.nk-led--lamp]="!studio()" aria-hidden="true"></span
-                >EINFACH
-              </button>
-              <button
-                type="button"
-                class="nk-mode__switch"
-                role="switch"
-                [attr.aria-checked]="studio()"
-                [attr.aria-label]="'Modus: ' + (studio() ? 'Studio' : 'Einfach')"
-                (click)="actions.setMode(studio() ? 'einfach' : 'studio')"
-              >
-                <span class="nk-mode__knob" aria-hidden="true"></span>
-              </button>
-              <button
-                type="button"
-                class="nk-mode__opt"
-                [class.nk-mode__opt--on]="studio()"
-                (click)="actions.setMode('studio')"
-              >
-                <span class="nk-led" [class.nk-led--lamp]="studio()" aria-hidden="true"></span
-                >STUDIO
-              </button>
+            <div class="nk-mode" [class.nk-mode--studio]="studio()" data-tour="mx-mode">
+              <span class="nk-label">Modus</span>
+              <div class="nk-mode__row">
+                <button
+                  type="button"
+                  class="nk-mode__opt"
+                  [class.nk-mode__opt--on]="!studio()"
+                  (click)="actions.setMode('einfach')"
+                >
+                  <span class="nk-led" [class.nk-led--lamp]="!studio()" aria-hidden="true"></span
+                  >EINFACH
+                </button>
+                <button
+                  type="button"
+                  class="nk-mode__switch"
+                  role="switch"
+                  [attr.aria-checked]="studio()"
+                  [attr.aria-label]="'Modus: ' + (studio() ? 'Studio' : 'Einfach')"
+                  (click)="actions.setMode(studio() ? 'einfach' : 'studio')"
+                >
+                  <span class="nk-mode__knob" aria-hidden="true"></span>
+                </button>
+                <button
+                  type="button"
+                  class="nk-mode__opt"
+                  [class.nk-mode__opt--on]="studio()"
+                  (click)="actions.setMode('studio')"
+                >
+                  <span class="nk-led" [class.nk-led--lamp]="studio()" aria-hidden="true"></span
+                  >STUDIO
+                </button>
+              </div>
             </div>
-          </div>
-          @if (deckView.available()) {
-            <div class="nk-toolkey mx-view3d">
+            @if (deckView.available()) {
+              <div class="nk-toolkey mx-view3d">
+                <span
+                  [class]="deckView.is3d() ? 'nk-led nk-led--own' : 'nk-led'"
+                  aria-hidden="true"
+                ></span>
+                <button
+                  type="button"
+                  [class]="
+                    deckView.is3d() ? 'nk-key nk-key--icon nk-key--on' : 'nk-key nk-key--icon'
+                  "
+                  [attr.aria-pressed]="deckView.is3d()"
+                  aria-label="3D-Ansicht"
+                  [attr.title]="
+                    deckView.is3d()
+                      ? 'Zurück zur flachen Ansicht'
+                      : '3D-Ansicht: Gerät auf dem Tisch'
+                  "
+                  (click)="toggle3d()"
+                >
+                  <app-mx-icon name="cube" />
+                </button>
+                <span class="nk-toolkey__label">3D</span>
+              </div>
+            }
+            <div class="nk-toolkey mx-project">
               <span
-                [class]="deckView.is3d() ? 'nk-led nk-led--own' : 'nk-led'"
+                class="nk-led"
+                [class.nk-led--lamp]="saving()"
+                [class.nk-led--blink]="saving()"
                 aria-hidden="true"
               ></span>
               <button
                 type="button"
-                [class]="deckView.is3d() ? 'nk-key nk-key--icon nk-key--on' : 'nk-key nk-key--icon'"
-                [attr.aria-pressed]="deckView.is3d()"
-                aria-label="3D-Ansicht"
-                [attr.title]="
-                  deckView.is3d() ? 'Zurück zur flachen Ansicht' : '3D-Ansicht: Gerät auf dem Tisch'
-                "
-                (click)="toggle3d()"
+                class="nk-key nk-key--icon"
+                [class.nk-key--on]="menuOpen()"
+                aria-label="Projekt-Menü"
+                aria-haspopup="menu"
+                [attr.aria-expanded]="menuOpen()"
+                (click)="menuOpen.set(!menuOpen())"
               >
-                <app-mx-icon name="cube" />
+                <app-mx-icon name="project" />
               </button>
-              <span class="nk-toolkey__label">3D</span>
+              <span class="nk-toolkey__label">Projekt</span>
+              @if (menuOpen()) {
+                <app-mx-project-menu (closed)="menuOpen.set(false)" />
+              }
             </div>
-          }
-          <div class="nk-toolkey mx-project">
-            <span
-              class="nk-led"
-              [class.nk-led--lamp]="saving()"
-              [class.nk-led--blink]="saving()"
-              aria-hidden="true"
-            ></span>
-            <button
-              type="button"
-              class="nk-key nk-key--icon"
-              [class.nk-key--on]="menuOpen()"
-              aria-label="Projekt-Menü"
-              aria-haspopup="menu"
-              [attr.aria-expanded]="menuOpen()"
-              (click)="menuOpen.set(!menuOpen())"
-            >
-              <app-mx-icon name="project" />
-            </button>
-            <span class="nk-toolkey__label">Projekt</span>
-            @if (menuOpen()) {
-              <app-mx-project-menu (closed)="menuOpen.set(false)" />
-            }
-          </div>
-        </header>
+          </header>
 
-        <div class="mx-body">
-          <app-mx-drawer [studio]="studio()" />
-          <div class="mx-center">
-            <app-mx-tape [studio]="studio()" />
-            <app-mx-panel [studio]="studio()" />
-            @if (studio()) {
-              <app-mx-rack />
-            }
+          <div class="mx-body">
+            <app-mx-drawer [studio]="studio()" />
+            <div class="mx-center">
+              <app-mx-tape [studio]="studio()" />
+              <app-mx-panel [studio]="studio()" />
+              @if (studio()) {
+                <app-mx-rack />
+              }
+            </div>
+            <app-mx-out [studio]="studio()" />
           </div>
-          <app-mx-out [studio]="studio()" />
+        }
+      </div>
+
+      @if (!loggedIn() && !onboarding.touring()) {
+        <div class="mx-gate-layer">
+          <div class="mx-gate" role="group" aria-label="Anmeldung nötig">
+            <span class="mx-gate__title">Der Mixer ist nur für eingeloggte Benutzer.</span>
+            <span class="mx-gate__text">Melde dich an, dann geht es hier weiter.</span>
+            <div class="mx-gate__keys">
+              <button type="button" class="nk-key" (click)="actions.toNervbox()">
+                <app-mx-icon name="back" [size]="16" /> NERVBOX
+              </button>
+              <button type="button" class="nk-key nk-key--accent" (click)="login()">
+                ANMELDEN
+              </button>
+            </div>
+          </div>
         </div>
       }
 
@@ -738,11 +737,12 @@ export class MixerDeviceComponent implements OnDestroy {
   private readonly repo = inject(ProjectRepo);
   private readonly audio = inject(AudioContextService);
   private readonly manager = inject(ProjectManager);
-  private readonly onboarding = inject(MixerOnboarding);
+  protected readonly onboarding = inject(MixerOnboarding);
   protected readonly store = inject(ProjectStore);
   protected readonly engine = inject(MixerEngine);
   protected readonly actions = inject(MixerActions);
   protected readonly ui = inject(MixerUi);
+  private readonly beats = inject(MixerBeats);
 
   private readonly out = viewChild(OutComponent);
   /** Handy: Die Ausgabe-Taste sitzt direkt im Kopf (am Desktop steckt sie in `OutComponent`) */
@@ -756,8 +756,13 @@ export class MixerDeviceComponent implements OnDestroy {
   ] as const;
 
   protected readonly project = this.store.project;
-  /** Der Mixer ist nur für eingeloggte Benutzer. */
+  /**
+   * Der Mixer ist nur für eingeloggte Benutzer. Ohne Login steht trotzdem die echte Oberfläche da
+   * (im Intro, als Nachbar, mit Tour), nur gesperrt und mit einem Vorführstück im Speicher.
+   */
   protected readonly loggedIn = computed(() => this.auth.isLoggedIn());
+  /** Vorführstück für nicht eingeloggte Besucher liegt auf dem Band (oder es gibt keins) */
+  private readonly guestReady = signal(false);
   /** Bedient der Benutzer gerade den Mixer? (Tasten nur dann) */
   private readonly isActive = computed(() => this.active.active() === 'mixer');
   private readonly narrow = signal(window.matchMedia(PHONE_QUERY).matches);
@@ -859,6 +864,10 @@ export class MixerDeviceComponent implements OnDestroy {
         hint: 'STOPP ODER LEERTASTE = FERTIG',
       };
     }
+    if (!this.loggedIn()) {
+      view.top = `VORFÜHRUNG · ${lcdText(p.name, 22)}`;
+      view.status = '○ GAST';
+    }
     const message = this.ui.gesture() ?? this.exportMessage() ?? this.ui.flashMessage();
     if (message) {
       return {
@@ -894,6 +903,10 @@ export class MixerDeviceComponent implements OnDestroy {
       view.low = true;
       return view;
     }
+    if (!this.loggedIn()) {
+      view.hint = 'ANMELDEN = SELBST MIXEN';
+      return view;
+    }
     const tips = this.phone() ? TIPS_PHONE : studio ? TIPS_STUDIO : TIPS_SIMPLE;
     view.hint =
       this.ui.hoverHint() ??
@@ -901,9 +914,11 @@ export class MixerDeviceComponent implements OnDestroy {
         ? this.phone()
           ? 'PAD TIPPEN · + AUFS BAND'
           : 'PAD AUS DER SCHUBLADE AUFS BAND ZIEHEN'
-        : this.engine.worklets() === 'off' && studio
-          ? 'OHNE HTTPS: KEIN AUTOTUNE, ROBOTER, MIKROFON'
-          : tips[this.tip() % tips.length]);
+        : this.beats.draft() && !this.phone()
+          ? 'BEAT-VORSCHLAG OFFEN · SIEHE SCHUBLADE'
+          : this.engine.worklets() === 'off' && studio
+            ? 'OHNE HTTPS: KEIN AUTOTUNE, ROBOTER, MIKROFON'
+            : tips[this.tip() % tips.length]);
     return view;
   });
 
@@ -923,6 +938,8 @@ export class MixerDeviceComponent implements OnDestroy {
 
   private pendingBusy = false;
   private started = false;
+  private guestStarted = false;
+  private guestTourStarted = false;
 
   constructor() {
     installDevHook({
@@ -936,6 +953,7 @@ export class MixerDeviceComponent implements OnDestroy {
       manager: this.manager,
       ui: this.ui,
       actions: this.actions,
+      beats: this.beats,
       onboarding: this.onboarding,
       active: this.active,
       ready: mixerDeviceReady,
@@ -967,10 +985,55 @@ export class MixerDeviceComponent implements OnDestroy {
       untracked(() => void this.manager.activate());
     });
 
+    // Ohne Login: ein Vorführstück aus den meistgespielten Sounds, nur im Speicher. Am Desktop gleich
+    // beim Einhängen (das Intro zeigt das Gerät), am Handy erst, wenn der Mixer geöffnet wird. Nie
+    // nach einem Logout – dann bleibt das zuletzt offene Projekt gesperrt stehen.
+    effect(() => {
+      if (this.loggedIn() || this.guestStarted) return;
+      if (this.manager.ready() || !this.audio.supported) {
+        this.guestReady.set(true);
+        return;
+      }
+      if (this.phone() && !this.isActive()) {
+        this.guestReady.set(true);
+        return;
+      }
+      if (this.sounds.sounds().length === 0) return;
+      this.guestStarted = true;
+      untracked(() => {
+        void this.onboarding
+          .buildExample({ guest: true })
+          .catch(() => false)
+          .finally(() => this.guestReady.set(true));
+      });
+    });
+
+    // Ohne Login: die Tour auf der gesperrten Oberfläche (einmal je Sitzung, nicht am Handy)
+    effect(() => {
+      const go =
+        !this.loggedIn() &&
+        !this.manager.ready() &&
+        this.guestReady() &&
+        this.isActive() &&
+        !this.active.travelling() &&
+        !this.phone();
+      if (!go || this.guestTourStarted) return;
+      this.guestTourStarted = true;
+      untracked(() => void this.guestTour());
+    });
+
+    // Gerät verlassen (oder abgemeldet): eine laufende Tour endet
+    effect(() => {
+      if (this.isActive()) return;
+      untracked(() => this.onboarding.cancelTour());
+    });
+
     // „Mixer bereit“ für die Ladeanzeige der Shell (einmal)
     const giveUp = setTimeout(announceReady, 8000);
     const readyWatch = effect(() => {
-      if (this.loggedIn()) {
+      if (!this.loggedIn()) {
+        if (!this.guestReady()) return;
+      } else {
         if (!this.manager.ready()) return;
         this.sources.version();
         const used = new Set<string>();
@@ -1099,7 +1162,7 @@ export class MixerDeviceComponent implements OnDestroy {
     } else {
       this.ui.zoomAll();
     }
-    if (this.phone() || this.onboarding.tourSeen()) return;
+    if (this.phone() || this.onboarding.tourSeen() || this.onboarding.adoptGuestTour()) return;
     // dem Gerät einen Augenblick geben (Einschalt-Licht, erstes Rendern)
     await new Promise((r) => setTimeout(r, 900));
     if (!this.isActive() || this.active.travelling()) return;
@@ -1109,6 +1172,21 @@ export class MixerDeviceComponent implements OnDestroy {
         main: title.toLocaleUpperCase('de-DE'),
         hint: 'ENTER = WEITER · ESC BEENDET DIE TOUR',
       }),
+    );
+  }
+
+  /** Tour für nicht eingeloggte Besucher: dieselben Schritte, die Oberfläche bleibt gesperrt. */
+  private async guestTour(): Promise<void> {
+    await new Promise((r) => setTimeout(r, 900));
+    if (this.loggedIn() || !this.isActive() || this.active.travelling()) return;
+    await this.onboarding.startTour(
+      (i, total, title) =>
+        this.ui.gesture.set({
+          top: `TOUR · SCHRITT ${i + 1} VON ${total}`,
+          main: title.toLocaleUpperCase('de-DE'),
+          hint: 'PFEIL RECHTS = WEITER · ESC = ENDE',
+        }),
+      { guest: true },
     );
   }
 

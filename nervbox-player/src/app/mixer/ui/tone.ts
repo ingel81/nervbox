@@ -10,6 +10,10 @@ const TONE = {
   drums: '#443E37',
   bass: '#43586E',
   synth: '#22635F',
+  /** Beat-Kit (eigene Synthese): Moosgrün */
+  beatkit: '#4D5D2A',
+  acoustic: '#7A5230',
+  bassReal: '#4A5A7A',
 } as const;
 
 /**
@@ -22,5 +26,17 @@ export function toneOf(ref: SourceRef | undefined): string {
   if (ref.kind === 'pad') return tagToneStyle(ref.color ?? null);
   if (ref.kind === 'blob') return tagToneStyle(ref.origin === 'rec' ? TONE.rec : TONE.file);
   const group = ref.path.split('/')[0];
-  return tagToneStyle(group === 'bass' ? TONE.bass : group === 'synth' ? TONE.synth : TONE.drums);
+  return tagToneStyle(
+    group === 'bass'
+      ? TONE.bass
+      : group === 'synth'
+        ? TONE.synth
+        : group === 'beatkit'
+          ? TONE.beatkit
+          : group === 'acoustic'
+            ? TONE.acoustic
+            : group === 'bass-real'
+              ? TONE.bassReal
+              : TONE.drums,
+  );
 }

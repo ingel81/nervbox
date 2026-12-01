@@ -555,7 +555,9 @@ export class MixerActions {
     if (mode === 'studio') {
       this.ui.say('STUDIO', 'RASTER, LOOP UND EFFEKT-RACK', 'MEHR SPUREN MIT + SPUR');
     } else {
-      this.ui.setDrawerTab(this.ui.drawerTab() === 'own' ? 'own' : 'pads');
+      // EINFACH kennt nur PADS, EIGENES und den BEAT-GENERATOR
+      const tab = this.ui.drawerTab();
+      this.ui.setDrawerTab(tab === 'own' || tab === 'beat' ? tab : 'pads');
       this.ui.rackBus.set(null);
       this.ui.say('EINFACH', 'BANDMASCHINE MIT 4 SPUREN', 'ALLES AUS DEM STUDIO BLEIBT HÖRBAR');
     }
@@ -582,7 +584,7 @@ export class MixerActions {
   }
 
   /** Nach dem Verschwinden von Spur oder Clips: Auswahl, Fokus und Rack-Wahl aufräumen. */
-  private afterTrackChange(): void {
+  afterTrackChange(): void {
     const project = this.store.project();
     this.store.select([...this.store.selection()]);
     const focus = this.focusTrack();

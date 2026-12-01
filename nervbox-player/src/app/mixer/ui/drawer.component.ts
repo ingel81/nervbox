@@ -17,6 +17,8 @@ import { addFx } from '../state/project.ops';
 import type { FxBus } from '../state/project.ops';
 import { ProjectStore } from '../state/project.store';
 import { MixerActions } from './actions.service';
+import { BeatComponent } from './beat.component';
+import { MixerBeats } from './beat.service';
 import { formatClock, formatDuration, lcdText } from './format';
 import { IconComponent } from './icon.component';
 import { DRAWER_SORTS, MixerUi } from './mixer-ui.service';
@@ -48,7 +50,7 @@ const DOUBLE_MS = 330;
 
 /**
  * Schublade mit den Quellen: PADS (dieselben wie auf der Nervbox), EIGENES (Aufnahmen und
- * geladene Dateien), im STUDIO dazu INSTRUMENTE und MODULE.
+ * geladene Dateien), im STUDIO dazu INSTRUMENTE und MODULE, in beiden Modi der BEAT-GENERATOR.
  *
  * Klick = anhören (nur im Browser, eisblau), Ziehen = Geister-Clip in echter Länge aufs Band,
  * Doppelklick = am Leuchtfaden einfügen. Auf dem Handy: antippen, dann „+ AUFS BAND“.
@@ -57,7 +59,7 @@ const DOUBLE_MS = 330;
   selector: 'app-mx-drawer',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, NgTemplateOutlet],
+  imports: [BeatComponent, IconComponent, NgTemplateOutlet],
   host: { style: 'display: contents' },
   template: `
     @if (phone()) {
@@ -103,14 +105,16 @@ const DOUBLE_MS = 330;
           <span class="nk-label">Schublade · Quellen</span>
           <span class="nk-label">{{ countText() }}</span>
         </div>
-        <div class="nk-tabs" role="tablist">
+        <div class="nk-tabs" [class.mx-tabs--rows]="studio()" role="tablist">
           @for (t of tabs(); track t.id) {
             <button
               type="button"
               role="tab"
               class="nk-tabs__tab"
               [class.nk-tabs__tab--on]="tab() === t.id"
+              [class.mx-tabs__beat]="t.id === 'beat'"
               [attr.aria-selected]="tab() === t.id"
+              [attr.data-tour]="t.id === 'beat' ? 'mx-beat' : null"
               (click)="ui.setDrawerTab(t.id)"
             >
               {{ t.label }}
@@ -118,7 +122,9 @@ const DOUBLE_MS = 330;
           }
         </div>
 
-        @if (tab() === 'mods') {
+        @if (tab() === 'beat') {
+          <app-mx-beat [studio]="studio()" />
+        } @else if (tab() === 'mods') {
           <div class="mx-drawer__hintline">
             <span class="nk-label">Wirkt auf</span>
             <span class="mx-group__for">{{ busName() }}</span>
@@ -185,7 +191,7 @@ const DOUBLE_MS = 330;
             <ng-container *ngTemplateOutlet="sorting" />
           </div>
           @if (tab() !== 'own') {
-            <div class="mx-drawer__tags">
+            <div class="mx-drawer__tags" [class.mx-drawer__tags--wrap]="tab() === 'inst'">
               @for (t of tagChips(); track t.id) {
                 <button
                   type="button"
@@ -319,6 +325,7 @@ export class DrawerComponent {
   protected readonly engine = inject(MixerEngine);
   protected readonly ui = inject(MixerUi);
   private readonly favorites = inject(FavoritesService);
+  private readonly beats = inject(MixerBeats);
 
   readonly studio = input(false);
   readonly phone = input(false);
@@ -334,11 +341,11 @@ export class DrawerComponent {
     (d) => !['reverse', 'phone'].includes(d.type),
   );
 
-  /** In EINFACH und auf dem Handy gibt es nur PADS und EIGENES. */
+  /** In EINFACH gibt es nur PADS, EIGENES und den BEAT-GENERATOR, auf dem Handy nur die Pads. */
   protected readonly tab = computed<DrawerTab>(() => {
     const t = this.ui.drawerTab();
     if (this.phone()) return 'pads';
-    return this.studio() || t === 'pads' || t === 'own' ? t : 'pads';
+    return this.studio() || t === 'pads' || t === 'own' || t === 'beat' ? t : 'pads';
   });
 
   protected readonly tabs = computed(() => {
@@ -348,6 +355,7 @@ export class DrawerComponent {
     ];
     if (this.studio())
       out.push({ id: 'inst', label: 'Instrumente' }, { id: 'mods', label: 'Module' });
+    out.push({ id: 'beat', label: 'Beat-Generator' });
     return out;
   });
 
@@ -489,6 +497,7 @@ export class DrawerComponent {
     const n = this.items().length;
     const tab = this.tab();
     if (tab === 'mods') return `${this.modules.length + BOX_KEYS.length} MODULE`;
+    if (tab === 'beat') return `${this.beats.styles.length} STILE`;
     return tab === 'inst' ? `${n} KLÄNGE` : tab === 'own' ? `${n} EIGENE` : `${n} PADS`;
   });
 

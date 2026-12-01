@@ -1,12 +1,13 @@
 /**
- * Instrumente der Schublade (STUDIO): 222 Einzelklänge, ausgeliefert unter
- * `/instruments/<gruppe>/<Name>.wav`. Die Liste stammt aus dem früheren Mixer
- * (dort `instrument-library.ts`); Eintrag: [Dateiname ohne Endung, Dauer in Sekunden].
+ * Instrumente der Schublade (STUDIO): 384 Einzelklänge, ausgeliefert unter
+ * `/instruments/<gruppe>/<Name>.wav`. Drums, Bass und Synth (222 Klänge) stammen aus dem früheren
+ * Mixer (dort `instrument-library.ts`); das Akustik-Set (32 Klänge) und die E-Bässe (31 Klänge) sind Auswahlen echter Aufnahmen (CC0); das Beat-Kit (99 Klänge) ist selbst synthetisiert – siehe
+ * `design/mixer-konzept/beatpack/make-beatkit.mjs`. Eintrag: [Dateiname ohne Endung, Dauer in Sekunden].
  */
 import { TICKS } from '../state/project.model';
 import type { SourceRef } from '../state/project.model';
 
-export type InstrumentGroup = 'drums' | 'bass' | 'synth';
+export type InstrumentGroup = 'drums' | 'bass' | 'synth' | 'beatkit' | 'acoustic' | 'bass-real';
 
 type Row = readonly [name: string, sec: number];
 
@@ -241,6 +242,112 @@ const SYNTH: readonly Row[] = [
   ['Vox 1', 2],
 ];
 
+/**
+ * Beat-Kit: Drum-Machine-Klänge aus eigener Synthese (808/909, Claps, Becken, gestimmte Bässe und
+ * Toms auf C, Übergänge und Einschläge). Reihenfolge und Dauer wie von `make-beatkit.mjs` erzeugt.
+ */
+const BEATKIT: readonly Row[] = [
+  ['808 Kick 1', 0.51],
+  ['808 Kick 2', 1.61],
+  ['909 Kick 1', 0.51],
+  ['909 Kick 2', 0.61],
+  ['909 Kick 3', 0.81],
+  ['808 Kick 3', 0.35],
+  ['808 Kick 4', 1.91],
+  ['909 Kick 4', 0.41],
+  ['Electro Kick 1', 0.37],
+  ['Electro Kick 2', 0.51],
+  ['808 Bass 1 (C2)', 0.71],
+  ['808 Bass 2 (C2)', 1.51],
+  ['808 Bass 3 (C2)', 2.81],
+  ['808 Bass 4 (C2)', 2.21],
+  ['Sub Bass (C2)', 2.61],
+  ['Reese Bass (C2)', 2.81],
+  ['Pluck Bass (C2)', 0.91],
+  ['808 Bass 5 (C2)', 1.81],
+  ['808 Bass 6 (C2)', 3.01],
+  ['808 Slide Up 12 (C2)', 1.71],
+  ['808 Slide Down 12 (C2)', 1.71],
+  ['808 Slide Up 7 (C2)', 1.71],
+  ['808 Slide Down 5 (C2)', 1.71],
+  ['Funk Bass (C2)', 1.61],
+  ['Saw Bass (C2)', 0.61],
+  ['Soft Bass (C2)', 1.41],
+  ['808 Snare 1', 0.46],
+  ['808 Snare 2', 0.61],
+  ['909 Snare 1', 0.51],
+  ['909 Snare 2', 0.37],
+  ['Epic Snare 1', 1.56],
+  ['Epic Snare 2', 2.4],
+  ['808 Snare 3', 0.41],
+  ['909 Snare 3', 0.56],
+  ['Electro Snare 1', 0.23],
+  ['Electro Snare 2', 0.28],
+  ['Drill Snare 1', 0.31],
+  ['Drill Snare 2', 0.55],
+  ['Trap Snare 1', 0.69],
+  ['Clap 1', 0.6],
+  ['Clap 2', 0.79],
+  ['Clap 3', 0.26],
+  ['Clap 4', 1.85],
+  ['Clap 5', 0.31],
+  ['Clap 6', 1.1],
+  ['Rimshot 1', 0.08],
+  ['Rimshot 2', 0.08],
+  ['Cowbell 1', 0.71],
+  ['Cowbell 2', 0.4],
+  ['Clave 1', 0.13],
+  ['Maracas 1', 0.13],
+  ['Conga 2 (C4)', 0.46],
+  ['Conga 3 (G4)', 0.33],
+  ['Rimshot 3', 0.06],
+  ['Phonk Cowbell 1 (C5)', 0.51],
+  ['Phonk Cowbell 2 (C5)', 0.81],
+  ['Snap 1', 0.37],
+  ['Tom 3 (G2)', 1.11],
+  ['Tom 4 (C3)', 0.96],
+  ['Tom 5 (Es3)', 0.81],
+  ['Tom 6 (G3)', 0.71],
+  ['808 Tom 1 (G2)', 0.91],
+  ['808 Tom 2 (C3)', 0.81],
+  ['808 Tom 3 (G3)', 0.66],
+  ['808 Hat 1', 0.13],
+  ['808 Hat 2', 0.21],
+  ['808 Open Hat 1', 0.76],
+  ['909 Hat 1', 0.12],
+  ['909 Hat 2', 0.29],
+  ['909 Open Hat 1', 0.71],
+  ['909 Open Hat 2', 1.21],
+  ['808 Hat 3', 0.07],
+  ['808 Open Hat 2', 1.21],
+  ['909 Hat 3', 0.17],
+  ['Trap Hat 1', 0.08],
+  ['Trap Hat 2', 0.1],
+  ['Ride 1', 2.61],
+  ['Ride 2', 2.21],
+  ['Crash 2', 3.21],
+  ['Crash 3', 4.21],
+  ['Crash 4', 1.51],
+  ['Rhodes m7 (C3)', 2.59],
+  ['Rhodes maj7 (C3)', 2.6],
+  ['Rhodes 7 (C3)', 2.57],
+  ['Rhodes m9 (C3)', 2.78],
+  ['Rhodes (C4)', 1.79],
+  ['Whine Lead (C6)', 2.07],
+  ['Synth Stab (C4)', 1.08],
+  ['Trailer Boom 1', 2.41],
+  ['Trailer Boom 2', 1.74],
+  ['Impact 1', 3.28],
+  ['Impact 2', 5.71],
+  ['Braam (C2)', 4.6],
+  ['Sub Drop 1', 2.2],
+  ['Sub Drop 2', 3.6],
+  ['Riser 1', 4],
+  ['Riser 2', 4],
+  ['Riser 3', 2],
+  ['Zap 1', 0.23],
+];
+
 export interface Instrument {
   /** Pfad unter /instruments, zugleich Teil der Quell-Kennung */
   path: string;
@@ -249,20 +356,105 @@ export interface Instrument {
   seconds: number;
 }
 
+/**
+ * Akustik-Set: echte Trommeln und Becken, eine Auswahl aus „Big Rusty Drums“ (Karoryfer Samples,
+ * CC0) – Quelle und Lizenz stehen in `instruments/acoustic/SOURCE.txt`, gebaut von
+ * `design/mixer-konzept/beatpack/make-acoustic.py`. Die Zahl im Namen ist die Anschlagstärke.
+ */
+const ACOUSTIC: readonly Row[] = [
+  ['Rusty Kick 1', 0.7],
+  ['Rusty Kick 2', 0.7],
+  ['Rusty Kick 3', 0.75],
+  ['Rusty Snare Ghost', 0.6],
+  ['Rusty Snare 1', 0.9],
+  ['Rusty Snare 2', 0.9],
+  ['Rusty Snare 3', 1.0],
+  ['Rusty Rimshot 1', 0.9],
+  ['Rusty Rimshot 2', 1.0],
+  ['Rusty Sidestick', 0.4],
+  ['Rusty Brush 1', 0.7],
+  ['Rusty Brush 2', 0.8],
+  ['Rusty Hat 1', 0.3],
+  ['Rusty Hat 2', 0.35],
+  ['Rusty Hat 3', 0.4],
+  ['Rusty Hat Loose', 0.55],
+  ['Rusty Hat Half', 0.9],
+  ['Rusty Hat Pedal', 0.3],
+  ['Rusty Open Hat 1', 1.5],
+  ['Rusty Open Hat 2', 1.7],
+  ['Rusty Tom High 1', 1.4],
+  ['Rusty Tom High 2', 1.5],
+  ['Rusty Tom Mid 1', 1.6],
+  ['Rusty Tom Mid 2', 1.8],
+  ['Rusty Tom Floor 1', 1.8],
+  ['Rusty Tom Floor 2', 2.0],
+  ['Rusty Ride 1', 2.6],
+  ['Rusty Ride 2', 3.0],
+  ['Rusty Ride Bell', 3.0],
+  ['Rusty Crash 1', 3.2],
+  ['Rusty Crash 2', 3.6],
+  ['Rusty China', 2.8],
+];
+
+/**
+ * Echte E-Bässe: je sechs Töne (E1 bis G2 in kleinen Terzen) aus „Big Little Bass“ und „Black And
+ * Blue Basses“ (Karoryfer Samples, CC0) – Quelle und Lizenz in `instruments/bass-real/SOURCE.txt`,
+ * gebaut von `design/mixer-konzept/beatpack/make-bass.py`. Die Zahl ist die Anschlagstärke.
+ */
+const BASS_REAL: readonly Row[] = [
+  ['Little Bass 1 (E1)', 1.4],
+  ['Little Bass 2 (E1)', 1.4],
+  ['Little Bass 1 (G1)', 1.4],
+  ['Little Bass 2 (G1)', 1.4],
+  ['Little Bass 1 (Bb1)', 1.4],
+  ['Little Bass 2 (Bb1)', 1.4],
+  ['Little Bass 1 (Db2)', 1.4],
+  ['Little Bass 2 (Db2)', 1.4],
+  ['Little Bass 1 (E2)', 1.4],
+  ['Little Bass 2 (E2)', 1.4],
+  ['Little Bass 1 (G2)', 1.4],
+  ['Little Bass 2 (G2)', 1.4],
+  ['Dark Bass 1 (E1)', 1.8],
+  ['Dark Bass 2 (E1)', 1.8],
+  ['Dark Bass 1 (G1)', 1.8],
+  ['Dark Bass 2 (G1)', 1.8],
+  ['Dark Bass 1 (Bb1)', 1.8],
+  ['Dark Bass 2 (Bb1)', 1.8],
+  ['Dark Bass 1 (Db2)', 1.8],
+  ['Dark Bass 2 (Db2)', 1.8],
+  ['Dark Bass 1 (E2)', 1.8],
+  ['Dark Bass 2 (E2)', 1.8],
+  ['Dark Bass 1 (G2)', 1.8],
+  ['Dark Bass 2 (G2)', 1.8],
+  ['Dark Bass Ghost', 0.3],
+  ['Blue Bass (E1)', 1.8],
+  ['Blue Bass (G1)', 1.8],
+  ['Blue Bass (Bb1)', 1.8],
+  ['Blue Bass (Db2)', 1.8],
+  ['Blue Bass (E2)', 1.8],
+  ['Blue Bass (G2)', 1.8],
+];
+
 export const INSTRUMENT_GROUPS: readonly { id: InstrumentGroup; label: string }[] = [
   { id: 'drums', label: 'Drums' },
   { id: 'bass', label: 'Bass' },
   { id: 'synth', label: 'Synth' },
+  { id: 'beatkit', label: 'Beat-Kit' },
+  { id: 'acoustic', label: 'Akustik' },
+  { id: 'bass-real', label: 'E-Bass' },
 ];
 
 const rows = (group: InstrumentGroup, list: readonly Row[]): Instrument[] =>
   list.map(([name, seconds]) => ({ path: `${group}/${name}.wav`, name, group, seconds }));
 
-/** Alle Instrumente: erst Drums, dann Bass, dann Synth. */
+/** Alle Instrumente: erst Drums, dann Bass, dann Synth, dann das Beat-Kit. */
 export const INSTRUMENTS: readonly Instrument[] = [
   ...rows('drums', DRUMS),
   ...rows('bass', BASS),
   ...rows('synth', SYNTH),
+  ...rows('beatkit', BEATKIT),
+  ...rows('acoustic', ACOUSTIC),
+  ...rows('bass-real', BASS_REAL),
 ];
 
 /** Quelle fürs Projekt (die Länge wird nach dem Laden durch die echte ersetzt). */

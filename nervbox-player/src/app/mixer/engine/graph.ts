@@ -272,8 +272,14 @@ export class MixGraph {
       fadeOut: ticksToSec(clip.fadeOut),
       gain: 1,
     };
-    scheduleEnvelope(gain.gain, envelopeSegments(spec, start, end), when + shift);
-    source.start(when + shift, offset, length);
+    // Nie in die Vergangenheit planen: Der Browser schiebt den Anfang einer Kurve dann auf „jetzt“,
+    // und die folgende Kurve (bei ganz kurzen Resten: die Ausblende) läge in ihr – er lehnt sie mit
+    // NotSupportedError ab und die Stimme fehlt. Live deshalb frühestens einen Block nach „jetzt“.
+    const at = this.env.live
+      ? Math.max(when + shift, ctx.currentTime + 128 / ctx.sampleRate)
+      : when + shift;
+    scheduleEnvelope(gain.gain, envelopeSegments(spec, start, end), at);
+    source.start(at, offset, length);
 
     const voice: Voice = {
       clipId: clip.id,
@@ -283,7 +289,7 @@ export class MixGraph {
       level,
       fx,
       startAt: when,
-      endAt: when + shift + dur,
+      endAt: at + dur,
     };
     this.voices.add(voice);
     if (this.env.live) source.onended = () => this.release(voice);

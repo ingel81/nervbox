@@ -2136,6 +2136,34 @@
   padding: 0 4px;
 }
 
+/* Ohne Login: Die echte Oberfläche steht da, gesperrt (inert); der Hinweis liegt darüber.
+   .mx-surface ist nur die Klammer für inert und nimmt am Aufbau des Geräts nicht teil. */
+.mx-surface {
+  display: contents;
+}
+.mx-gate-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  border-radius: inherit;
+  /* nur ein Hauch: die Oberfläche soll lesbar bleiben */
+  background: radial-gradient(ellipse at center, rgb(0 0 0 / 0.34) 0%, rgb(0 0 0 / 0.12) 70%);
+  pointer-events: none;
+}
+.mx-gate-layer .mx-gate {
+  pointer-events: auto;
+}
+.mx-gate__keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
 /* Hinweis für nicht eingeloggte Benutzer */
 .mx-gate {
   margin: auto;
@@ -2852,6 +2880,12 @@
 .mx-drawer__tags .nk-tag {
   flex-shrink: 0;
 }
+/* Instrumente: die wenigen Gruppen stehen alle da (zweite Zeile statt seitlich schieben) */
+.mx-drawer__tags.mx-drawer__tags--wrap {
+  flex-wrap: wrap;
+  row-gap: 6px;
+  overflow: visible;
+}
 
 /* Handy: Das Band hat feste Höhe, die Schublade bekommt den Rest */
 .mp-band {
@@ -3219,4 +3253,262 @@
 .mp-track {
   touch-action: none;
   -webkit-touch-callout: none;
+}
+
+/* ---------------------------------------------------------------------------
+   BEAT-GENERATOR (Reiter der Schublade): Stil-Tasten, Wildheit, Länge, Würfel
+   --------------------------------------------------------------------------- */
+/* Reiter: Mit dem Generator sind es im STUDIO fünf – zwei Reihen, der Generator breit */
+.mx-drawer .nk-tabs {
+  flex-wrap: wrap;
+}
+.mx-tabs__beat {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+.mx-drawer .mx-tabs--rows {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.mx-drawer .mx-tabs--rows .nk-tabs__tab {
+  grid-column: span 2;
+  justify-content: center;
+}
+.mx-drawer .mx-tabs--rows .mx-tabs__beat {
+  grid-column: span 4;
+}
+@media (max-width: 1180px) {
+  .mx-drawer .mx-tabs--rows .nk-tabs__tab {
+    grid-column: auto;
+  }
+  .mx-drawer .mx-tabs--rows .mx-tabs__beat {
+    grid-column: 1 / -1;
+  }
+}
+/* Fläche: zwei Spalten, auch in der schmalen Schublade (die Namen sind kurz) */
+.mx-drawer__grid.mx-beat {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 11px;
+}
+/* viele Stile: flache Tasten mit einer Zeile – Name links, Tempo rechts */
+.mx-pad.mx-beat__style {
+  cursor: pointer;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 32px;
+  min-height: 32px;
+  padding-top: 0;
+  padding-bottom: 2px;
+}
+.mx-beat__style .nk-pad__top,
+.mx-beat__style .nk-pad__text {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.mx-beat__style .nk-pad__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mx-beat__style .nk-pad__meta {
+  flex: none;
+}
+/* Gruppen der Stile: etwas Luft über jeder Überschrift außer der ersten */
+.mx-beat__group:not(:first-child) {
+  padding-top: 4px;
+}
+/* gewählter Stil: lampenweißer Ring (wie ein gedrücktes Pad), der Farbstreifen bleibt */
+.mx-pad.mx-beat__style.mx-pad--pressed {
+  box-shadow:
+    inset 5px 0 0 var(--mx-mod-c, #3ba8a1),
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.9),
+    inset 0 -3px 0 rgb(0 0 0 / 0.26),
+    0 0 0 2px var(--nk-iv),
+    0 0 0 4.5px var(--nk-well),
+    0 0 14px 5px rgb(var(--nk-lamp-rgb) / 0.5);
+}
+/* Klänge werden geholt: Die Taste glimmt, bis der Beat liegt */
+.mx-beat__style--busy {
+  animation: nk-blink 0.7s steps(2, jump-none) infinite;
+}
+.mx-beat__for--live {
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgb(var(--nk-own-rgb) / 0.55);
+}
+.mx-beat__dials {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 10px;
+  padding: 2px 0 3px;
+}
+.mx-beat__dials .nk-ctl {
+  align-items: center;
+  gap: 8px;
+}
+.mx-beat__dials .nk-knob__value {
+  min-width: 76px;
+  text-align: center;
+}
+.mx-drawer__grid--mods.mx-beat .mx-pad {
+  height: 32px;
+}
+/* Feinschliff: fest zwischen Stil-Liste und Fuß – links der Regler, rechts Länge und die zwei Würfel */
+.mx-beat__fine {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 1px 3px 0;
+}
+.mx-beat__fine .mx-drawer__section {
+  align-self: flex-start;
+}
+.mx-beat__fine-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.mx-beat__fine-keys {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.mx-beat__fine-keys .mx-select {
+  width: 100%;
+  justify-content: space-between;
+}
+.mx-beat__fine-keys .mx-beat__pair {
+  gap: 7px;
+}
+/* Fuß: Stand des Vorschlags und seine drei Tasten – fest unter der Liste */
+.mx-beat__foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 1px 3px 3px;
+}
+.mx-beat__state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.mx-beat__state .mx-beat__for {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mx-beat__again {
+  height: 40px;
+  font-size: 16px;
+  letter-spacing: 1.2px;
+}
+.mx-beat__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.mx-beat__key {
+  min-width: 0;
+  padding: 0 4px 2px;
+  gap: 5px;
+  letter-spacing: 0.3px;
+}
+@media (max-width: 1180px) {
+  .mx-drawer__grid.mx-beat {
+    gap: 10px 9px;
+  }
+  .mx-beat__dials {
+    flex-direction: column;
+  }
+  .mx-beat__pair {
+    gap: 8px;
+  }
+  .mx-beat__key {
+    font-size: 11px;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Laptop-Breiten (1181–1439 px): Das Bedienfeld braucht in voller Größe rund 900 px (EINFACH 920),
+   die Mitte ist hier schmaler – die letzte Gruppe wurde auf null gedrückt, ihr Regler ragte in
+   den Master.
+   Stufe 1 (bis 1439 px): Gruppen und Tasten rücken zusammen wie am Tablet.
+   Stufe 2 (bis 1339 px): noch etwas knapper, damit bei 1280 px alles in EINER Reihe bleibt (die
+   Höhe gehört dem Band).
+   Reicht auch das nicht (unter rund 1275 px), bricht das Feld in eine zweite Reihe um, statt
+   überzulaufen. Gilt für EINFACH und STUDIO.
+   --------------------------------------------------------------------------- */
+/* Der Name der Auswahl im Gruppenkopf darf nie die Gruppe breiter machen: Er wird gekürzt. */
+.mx-group__head {
+  width: 0;
+  min-width: 100%;
+}
+.mx-group__for {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (min-width: 1181px) and (max-width: 1439px) {
+  .mx-panel {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  /* feste Mindestbreite (Regler samt Rand) statt „so breit wie der Name der Auswahl“ */
+  .mx-panel .mx-group--grow {
+    flex: 1 0 62px;
+  }
+  .mx-panel .mx-group:not(:first-child) {
+    padding-left: 8px;
+  }
+  .mx-panel .mx-group:not(:last-child) {
+    padding-right: 8px;
+  }
+  .mx-panel .mx-group__keys {
+    gap: 5px;
+  }
+  .mx-panel .mx-play {
+    width: 86px;
+  }
+  .mx-panel .mx-fx,
+  .mx-panel .mx-fx .nk-key,
+  .mx-panel .mx-tool,
+  .mx-panel .mx-tool .nk-key {
+    width: 46px;
+  }
+}
+@media (min-width: 1181px) and (max-width: 1339px) {
+  .mx-panel .mx-group:not(:first-child) {
+    padding-left: 6px;
+  }
+  .mx-panel .mx-group:not(:last-child) {
+    padding-right: 6px;
+  }
+  .mx-panel .mx-play {
+    width: 78px;
+    gap: 5px;
+    letter-spacing: 0.8px;
+  }
+  .mx-panel .nk-key--xl.nk-key--icon {
+    width: 46px;
+  }
+  .mx-panel .mx-tool,
+  .mx-panel .mx-tool .nk-key {
+    width: 44px;
+  }
+  .mx-panel .mx-fx,
+  .mx-panel .mx-fx .nk-key {
+    width: 42px;
+  }
+  .mx-panel .mx-select {
+    padding: 0 6px 2px;
+  }
 }

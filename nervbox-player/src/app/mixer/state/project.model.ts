@@ -91,6 +91,51 @@ export interface LoopRegion {
   end: number;
 }
 
+/**
+ * Offener Vorschlag des Beat-Generators. Solange er im Projekt steht, „gehört“ der Beat dem
+ * Generator: NOCHMAL ersetzt ihn, VERWERFEN nimmt ihn samt seiner Spuren wieder weg. ÜBERNEHMEN
+ * streicht nur diesen Eintrag – die Clips bleiben als ganz normale Clips liegen.
+ *
+ * Er steht im Projekt (nicht in einem Dienst), damit Rückgängig, Wiederholen und Neuladen immer
+ * den passenden Stand vorfinden.
+ */
+export interface BeatDraft {
+  /** Vorsatz der Kennungen aller Clips dieses Vorschlags */
+  id: string;
+  style: string;
+  /** Würfel für den Rhythmus */
+  seed: number;
+  /** eigener Würfel für die Klänge */
+  kit: number;
+  /** Länge in Takten */
+  bars: number;
+  /** Wildheit 0…1 */
+  wild: number;
+  /** wievielter Wurf dieses Vorschlags */
+  take: number;
+  /** Stelle des Leuchtfadens, an der der Vorschlag verlangt wurde */
+  at: number;
+  /** Tempo, das der Generator dafür eingestellt hat */
+  bpm: number;
+  /** Anfang und Länge des Blocks auf dem Band */
+  start: number;
+  len: number;
+  /** Spur je Stimme (kick, snare …) */
+  lanes: Record<string, string>;
+  /** Spuren, die der Generator angelegt hat (VERWERFEN nimmt sie weg, wenn sonst nichts darauf liegt) */
+  made: string[];
+  /** leere Spuren, die er übernommen hat – mit dem, was vorher auf ihrem Streifen stand */
+  took: Record<string, { name: string; gain: number; pan: number }>;
+  /** Stand von vorher, den VERWERFEN zurückholt */
+  before: {
+    mode: MixerMode;
+    bpm: number;
+    sig: [number, number];
+    div: number;
+    loop: LoopRegion;
+  };
+}
+
 export interface Project {
   id: string;
   version: number;
@@ -109,6 +154,8 @@ export interface Project {
   master: { gain: number; fx: FxModule[] };
   tracks: Track[];
   sources: Record<string, SourceRef>;
+  /** offener Vorschlag des Beat-Generators (fehlt, wenn keiner offen ist) */
+  beat?: BeatDraft;
 }
 
 // ------------------------------------------------------------------ Helfer

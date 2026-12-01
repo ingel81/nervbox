@@ -83,7 +83,7 @@ src/app/
 │   ├── stats-popup/              # Top sounds/users dialog
 │   ├── tag-filter/               # Tag chip filters
 │   └── toolbar/                  # Header toolbar
-├── mixer/                        # Mixer-Gerät (lazy Chunk): mixer-device.component.ts, state/, engine/, ui/
+├── mixer/                        # Mixer-Gerät (lazy Chunk): mixer-device.component.ts, state/, engine/, ui/, beat/
 └── shared/
     └── pipes/                    # Duration pipe, etc.
 ```
@@ -161,6 +161,74 @@ Auf dem Tisch stehen zwei gleich große Geräte nebeneinander – links die Nerv
   `sound-grid` scrollt hin (`reveal`), das Pad blinkt (`nk-pad--flash`).
 - **Chat-Bon „NEUER REMIX“** (`chat-sidebar`, `nk-printer__bon`): Chat-Typ `remix` mit `soundHash`;
   der Abspiel-Knopf läuft über `App.onPlayHash()` (gleiche Logik wie ein Pad-Klick).
+- **Beat-Generator** (Reiter BEAT-GENERATOR der Mixer-Schublade, EINFACH und STUDIO, nicht am Handy):
+  Stil antippen → Beat liegt als normale Clips auf eigenen Spuren (KICK, SNARE, HATS …) und läuft im
+  Loop; NOCHMAL / KLÄNGE / RHYTHMUS würfeln neu, Wildheit und Länge wirken live, ÜBERNEHMEN lässt ihn
+  los, VERWERFEN räumt Clips, Spuren, Tempo, Loop und Modus zurück.
+  - `mixer/beat/` ist reine Rechnung (in Node testbar): `sounds.ts` (handverlesene Klänge mit
+    gemessenem Pegelausgleich), `score.ts` (Notenblatt, Muster-Schreibweise, feste Würfel),
+    `styles.ts` (die Stile; neue nur hier), `kits.ts` (Kits je Stil), `generator.ts` (Plan, Tempo-Regel, `MIX_DB`),
+    `place.ts` (Plan → Projekt: `placeBeat`, `acceptBeat`, `dropBeat`).
+  - Der offene Vorschlag steht im Projekt (`Project.beat`, `BeatDraft`) – kein Dienst-Zustand.
+    Seine Clips tragen dessen `id` als Kennungs-Vorsatz; jeder Wurf ist EIN Rückgängig-Schritt
+    (Strg+Z = voriger Wurf). `ui/beat.service.ts` (`MixerBeats`) lädt Klänge, legt, spielt.
+  - Regeln: nie Fremdes anfassen (eigene bzw. frische leere Spuren; Pads bleiben beim Tempowechsel
+    auf die Sample genau liegen). Tempo des Stils nur, solange keine fremden Instrument-Clips auf
+    dem Band liegen – sonst bleibt das Projekt-Tempo (Stil ggf. doppelt/halb gespielt) und der Block
+    beginnt hinter ihnen. Aus EINFACH kippt der erste Beat auf STUDIO.
+  - Pegel: Spurpegel je Stil in dB, Stil-Ausgleich `trim`, Gesamtpegel `MIX_DB` – nach Änderungen
+    am gerenderten Mix nachmessen (Ziel rund −16,5 LUFS, Spitze unter 0 dBFS; siehe
+    `../../design/mixer-konzept/tests/beat.check.cjs`, reine Bausteine `beat.test.mjs`).
+  - **Beat-Kit** (`../instruments/beatkit/`, 99 WAVs, 48 kHz/24 Bit/Stereo, Gruppe „Beat-Kit“ der
+    Schublade): eigener Synthese-Pack – 808/909/Electro-Kicks, -Snares, -Hats, Claps, Rim, Cowbell,
+    Toms, Ride/Crash, Bässe auf C2 (808 in sechs Arten, 808-Rutscher, Sub, Reese, Pluck, Funk, Saw,
+    Soft), E-Piano-Akkorde, Lead, Akkordstoß, Pauken, Einschläge, Braam, Sub-Drops, Riser. Erzeugt
+    von `../../design/mixer-konzept/beatpack/make-beatkit.mjs` (`node make-beatkit.mjs`, reines
+    Node ohne Pakete, feste Würfel → jede Datei ist reproduzierbar; schreibt daneben `beatkit.json`
+    für den Katalog in `data/instruments.ts`). Klänge ändern = Skript ändern, neu erzeugen, Pegel
+    in `beat/sounds.ts` nachmessen.
+    Die Schläge beginnen mit 5 ms Stille (`BeatSound.lead`): `place.ts` legt den Clip so viel vor
+    das Raster, der Anschlag sitzt darauf und bleibt von der 5-ms-Auto-Blende unberührt. Riser
+    liegen vom Ende her (`ending`: Schluss des Klangs = Taktende). Lange Kicks, Pauken und
+    Hall-Snares tragen viel Lautheit: Ihr Anschlag steht im Skript über dem Körper (`punchUp`), ihr
+    Pegel in `sounds.ts` ist im gerenderten Mix gemessen, nicht an der Spitze.
+  - **Akustik-Set** (`../instruments/acoustic/`, 32 WAVs, Gruppe „Akustik“ der Schublade): echte
+    Trommeln und Becken, eine Auswahl aus „Big Rusty Drums“ (Karoryfer Samples, CC0; Quelle und
+    Lizenz in `SOURCE.txt`/`LICENSE.txt` im Ordner). Gebaut von
+    `../../design/mixer-konzept/beatpack/make-acoustic.py` aus dem entpackten Paket unter
+    `../downloads/big-rusty-drums/` (Aufruf steht im Skript; braucht ffmpeg, Python mit `-I`).
+    Die Zahl im Namen ist die Anschlagstärke. `beat/sounds.ts` kennt dazu **Anschlagstufen**
+    (`LAYERS`, `BeatSound.soft`, `layered()`): Eine leise notierte Note spielt die leise Aufnahme
+    (Geisternoten der Snare, leise Hi-Hat), nicht die laute leiser gedreht. Kits „ECHTES SET“ in
+    Rock, Funk und Jazzy, dazu „PROBERAUM“ (Rock) und „RIMSHOT“ (Funk); im Rock bringt das Kit
+    Toms, Becken und Ride mit (Rollen `toms`, `crash`, `ride`) und die Toms bleiben ungestimmt.
+  - **Echte E-Bässe** (`../instruments/bass-real/`, 31 WAVs, Gruppe „E-Bass“): „Little Bass“
+    (gezupft, aus „Big Little Bass“), „Dark Bass“ und „Blue Bass“ (aus „Black And Blue Basses“),
+    alle Karoryfer Samples, CC0 (`SOURCE.txt`/`LICENSE.txt` im Ordner). Gebaut von
+    `../../design/mixer-konzept/beatpack/make-bass.py` aus `../downloads/`. Je Bass sechs Töne
+    (E1 bis G2 in kleinen Terzen): `beat/sounds.ts` kennt sie als **Tonzonen** (`pitch`, `zones()`,
+    `zoned()`) – `Score.hit` spielt die nächstliegende Aufnahme und stimmt höchstens anderthalb
+    Halbtöne um. Kits nennen den Bass über seinen Grundton („Dark Bass 2 (E1)“ = Tonart E,
+    „… (G1)“ = G; Umfang und Grundton in `BASS_RANGE`/`BASS_ROOT`). Unbetonte Töne spielen die
+    leise Stufe; im Funk füllt „Dark Bass Ghost“ die Lücken der Linie mit abgedämpften Tönen.
+    Keine `#` in Dateinamen (URL) – deshalb Bb und Db.
+  - **Kits** (`beat/kits.ts`): je Stil 3–5 Sätze zusammengehöriger Klänge (Bestand und Beat-Kit
+    gemischt). Der Klang-Würfel wählt erst das Kit (`Score.kitOf`, Name steht im LCD: „KIT …“), dann
+    je Rolle einen Klang daraus (`Score.from`) – KLÄNGE wechselt also den Charakter, der Rhythmus
+    bleibt. Gestimmte Klänge des Kits stehen auf C; liegt der Bass des Kits woanders, werden
+    Akkorde, Lead und Toms über `tomTune(bass)` mitgestimmt.
+  - **Stile und Gruppen** (`BEAT_STYLES`, `BEAT_GROUPS` in `styles.ts`): 17 Stile – Hip-Hop (Boom
+    Bap, Old School, G-Funk, Jazzy, Lo-Fi, Trap, Drill, Phonk), Elektronisch (House, Techno,
+    Drum & Bass, Jungle, Dembow), Band (Funk, Rock, Jazz), Film (Episch). Jungle baut seine
+    Breaks aus Einzelschlägen (keine Break-Samples) mit Re-Triggern und Bass im halben Tempo; Jazz
+    swingt in Triolen-Achteln (Stellen mit ⅔, `c.swing` bleibt gerade), Walking Bass und
+    Piano-Changes stehen als Tabellen im Stil. Die Schublade zeigt sie gruppenweise
+    als flache Tasten (Name + BPM); jede Taste bleibt ein Klick. Der Feinschliff (Wildheit, Länge,
+    KLÄNGE, RHYTHMUS) steht fest zwischen Liste und Fuß (`mx-beat__fine`), die Stil-Liste rollt. Spuren je Stil höchstens sechs
+    (`LaneId` inkl. `lead` für Melodie/Akkorde: Pfeif-Lead im G-Funk, Kuhglocke im Phonk, E-Piano
+    in Jazzy und Lo-Fi, Akkordstoß im Old School, Braam in Episch).
+    **Deploy:** `deploy.ps1` überträgt `instruments/` nur beim ersten Mal – nach neuen Klängen
+    einmal `.\deploy.ps1 -ForceInstruments`, sonst fehlen sie auf dem Pi.
 
 ### 3D: Intro, 3D-Ansicht und Kamerafahrt (`components/deck3d`, `components/intro`)
 Die Oberseite eines Geräts ist immer das echte `.app-device`-DOM: Es wird per CSS `matrix3d` exakt auf ein

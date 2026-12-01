@@ -5,6 +5,10 @@
  */
 import { isDevMode } from '@angular/core';
 import { AudioContextService } from '../core/audio/audio-context.service';
+import * as beatGenerator from './beat/generator';
+import * as beatPlace from './beat/place';
+import { BEAT_SOUNDS } from './beat/sounds';
+import { BEAT_STYLES } from './beat/styles';
 import { FX, REVERB_ROOMS, renderReverbImpulse } from '../core/audio/sound-fx';
 import { MixerEngine } from './engine/engine.service';
 import * as envelope from './engine/envelope';
@@ -58,5 +62,7 @@ export function installDevHook(parts: DevHookParts): void {
     wav,
     peaks,
     nervmix,
+    // Beat-Generator: reine Bausteine (Plan bauen, aufs Band legen) für die Prüfungen
+    beat: { ...beatGenerator, ...beatPlace, BEAT_STYLES, BEAT_SOUNDS },
   };
 }
