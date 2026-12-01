@@ -157,6 +157,13 @@ Auf dem Tisch stehen zwei gleich große Geräte nebeneinander – links die Nerv
 - **Einstiege:** Deck-Taste MIXER (`toolbar`, `data-tour="mixer"`), Pad-Menü „In Mixer“
   (`sound-card`), Auswahl → „In Mixer“ (`SelectionService.openInMixer()`), Handy: Taste MIXER in
   `mobile-bar` (Mixer als Vollbild). Schnelltasten 1–9 sind am Mixer aus; die Willkommens-Tour pausiert.
+- **Ausgeloggt (Gast):** Der Mixer rendert seine echte Oberfläche in `.mx-surface [inert]="!loggedIn()"`,
+  darüber `.mx-gate-layer` (Karte „nur für eingeloggte Benutzer“ mit ‹ NERVBOX + ANMELDEN). Inhalt ist ein
+  Vorführstück aus den meistgespielten Sounds (`OnboardingService.buildExample({ guest })`, nur im
+  Speicher: kein Undo, kein IndexedDB/localStorage, Laden über öffentliches `/api/sound/{hash}/file`).
+  LCD „VORFÜHRUNG · BEISPIEL / ○ GAST“. Die Mixer-Tour läuft ausgeloggt je Seitenaufruf auf der gesperrten
+  Oberfläche (nicht am Handy); nach dem Login entsperrt alles per Signal ohne Reload, `adoptGuestTour()`
+  verhindert eine zweite Tour. Test: `../../design/mixer-konzept/tests/guest.check.cjs`.
 - **Zurück mit neuem Pad:** `openNervbox({ highlight: hash })` → `app.ts` lädt die Liste neu, löst Filter,
   `sound-grid` scrollt hin (`reveal`), das Pad blinkt (`nk-pad--flash`).
 - **Chat-Bon „NEUER REMIX“** (`chat-sidebar`, `nk-printer__bon`): Chat-Typ `remix` mit `soundHash`;

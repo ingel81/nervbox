@@ -1,6 +1,6 @@
 # nervbox - Projektstatus
 
-**Stand:** 2026-11-29
+**Stand:** 2026-12-01
 
 ---
 
@@ -298,6 +298,54 @@ Schekel (N$) werden einmalig zu Holz, danach gibt es N$ nur noch fürs Online-Se
 - Test: zwei eingeloggte Browser (1600 + 1280 px), Online 2, Countdown läuft, Turbo +3 statt +1 je Takt,
   Toolbar 1024–1600 px ohne Überlauf (auch mit Auswahl), Handy 360/390/768 px ohne Überlauf.
 - Dev-Test-Hook: `POST /api/credit/dev/online-tick` (Admin, nur `Development`, sonst 404).
+
+#### Durchgeführt auf dem Pi (2026-12-01)
+- Deploy `39a680d` (+ `8cf9b0c`, `9b02aad`) mit `-ForceInstruments`; Migration angewendet.
+- Backup vorher: `/opt/backup-20261201/nervbox.db.pre-purge` (Integrity ok), lokale Kopie
+  `D:\Source\nervbox\backups\pi-20261201\` (gleiche sha256).
+- Kontostände vor dem Purge per SQL auf die Werte aus dem Ankündigungsvideo (Stand 26.11.) gesetzt.
+- THE PURGE am 01.12. 09:47 vom Admin ausgelöst: 25 User, Holz bei allen exakt nach Formel
+  (z. B. Chefkoch 87.810 N$ → 38 Holz, Bot(HARD) 81.882 → 33, Burt0n1x 75.671 → 28), 240.552 Buchungen
+  gelöscht, DB 25,4 MB → 2,8 MB, `purge_done_at` gesetzt. Online-Einkommen läuft (erste `OnlineIncome`).
+- Rückweg (nur im Notfall): Dienst stoppen, `nervbox.db.pre-purge` zurückkopieren, alten Stand deployen.
+
+### Phase 12: Beat-Generator, Sound-Tags, Mixer für Gäste (2026-11-30 – 12-01)
+
+#### Beat-Generator im Mixer (`8cf9b0c`)
+- Reiter BEAT-GENERATOR in der Mixer-Schublade: Stil antippen → Beat als normale Clips auf eigenen Spuren;
+  Würfel NOCHMAL / KLÄNGE (würfelt das Kit) / RHYTHMUS, Wildheit, Länge; jeder Wurf ein Undo-Schritt.
+- **17 Stile in 4 Gruppen:** HIP-HOP (Boom Bap, Trap, Lo-Fi, Old School, G-Funk, Jazzy, Drill, Phonk),
+  ELEKTRONISCH (House, Techno, Drum & Bass, Jungle, Dembow), BAND (Funk, Rock, Jazz), FILM (Episch). Je Stil 3–5 Kits; von 120 Würfen
+  je Stil ≥ 118 verschiedene Beats. Pegel im Mittel ≈ −16 LUFS.
+- **Instrumente** (`../instruments`, nicht versioniert, jetzt 384 Dateien / ~115 MB):
+  - `beatkit/` 99 selbst synthetisierte Klänge (`design/mixer-konzept/beatpack/make-beatkit.mjs`, deterministisch).
+  - `acoustic/` 32 echte Trommeln/Becken aus „Big Rusty Drums“ (Karoryfer, **CC0**), mit Anschlagstufen.
+  - `bass-real/` 31 Töne aus „Big Little Bass“ + „Black And Blue Basses“ (Karoryfer, **CC0**).
+  - Quelle/Lizenz je Ordner in `SOURCE.txt`/`LICENSE.txt`; Rohdownloads in `D:\Source\nervbox\downloads\`
+    (3,9 GB, nur für Neubau via `make-acoustic.py`/`make-bass.py`).
+- Feinschliff steht fest über dem Fuß der Schublade (sichtbar ab 1024×768).
+- Engine-Fix: Live-Stimmen starten frühestens einen Audio-Block nach „jetzt“ (vorher seltener
+  `NotSupportedError` in Chromium beim Würfeln während der Wiedergabe).
+- Tests: `design/mixer-konzept/tests/beat.test.mjs` (543), `beat.check.cjs` (194, Chromium + Firefox).
+
+#### Mixer für ausgeloggte Besucher (`8cf9b0c`)
+- Statt leerer Platte die echte, gesperrte Oberfläche (`inert`) mit Vorführstück aus den meistgespielten
+  Sounds und Karte „nur für eingeloggte Benutzer“ (‹ NERVBOX / ANMELDEN); Intro und Tour zeigen die echte
+  Oberfläche. Nichts wird gespeichert, keine 401. Nach Login ohne Reload bedienbar. Test `guest.check.cjs`.
+
+#### Sound-Tags per Transkription
+- Alle Sounds mit ElevenLabs Scribe (`scribe_v2`) transkribiert, Tag-Vorschläge auf einer Abhak-Seite
+  geprüft; übernommen nur die abgehakten plus Serien-Blöcke (`design/sound-tagging/apply-20261130.sql`,
+  nur `INSERT OR IGNORE`). Auf dem Pi am 01.12. eingespielt: 67 → 81 Tags, 326 → 545 Zuordnungen.
+
+#### Sonstiges
+- Favicon/PWA-Icons neu (`9b02aad`): größere Taste, doppelt so großes N, auch bei 16 px lesbar.
+
+#### Offen
+- Safari/iPhone am echten Gerät (Ton im Mixer, 3D-Fallback).
+- LAN 26.–30.12.: DNS-IP umstellen, danach zurück; danach `2026` → `master` mergen.
+- Firefox: `rest.check` im Mixer 10/12 („Band läuft“) – bestand schon vor Phase 12, Ursache unklar.
+- Pi: alte Backups `/opt/backup-*` (~3 GB) bei Bedarf aufräumen.
 
 ---
 

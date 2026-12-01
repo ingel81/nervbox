@@ -5,7 +5,7 @@
 ```
 parent-folder/
 ├── nervbox/          ← Dieses Repo
-├── instruments/      ← Instrumente des Mixers (222 One-Shots, ~55 MB, nicht im Repo)
+├── instruments/      ← Instrumente des Mixers (384 One-Shots, ~115 MB, nicht im Repo; neue Ordner → -ForceInstruments)
 └── sounds/           ← Sound-Dateien (nicht im Repo)
 ```
 
