@@ -18,7 +18,9 @@ namespace NervboxDeamon.DbModels
         TransferSent,   // Sent credits to another user
         TransferReceived, // Received credits from another user
         SoundUpvoteReceived, // Received credits when own sound got upvoted
-        ShopPurchase        // Spent credits on shop items
+        ShopPurchase,       // Spent credits on shop items
+        Purge,              // THE PURGE: einmalige Umstellung N$ -> Holz (Reset auf Start-N$)
+        OnlineIncome        // Online-Einkommen, eine Zeile pro User und Stunde (wird fortgeschrieben)
     }
 
     [Table("credit_transactions")]

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using NervboxDeamon.DbModels;
 
@@ -51,19 +52,29 @@ namespace NervboxDeamon.Services.Interfaces
         void GrantInitialCredits(int userId, bool isAdmin);
 
         /// <summary>
-        /// Process hourly credit grants for all eligible users
-        /// </summary>
-        void ProcessHourlyCredits();
-
-        /// <summary>
         /// Grant credits to a user (admin action)
         /// </summary>
         void AdminGrantCredits(int userId, int amount, string reason);
 
         /// <summary>
-        /// Check and grant hourly credits to a specific user if eligible
+        /// Ein Takt des Online-Einkommens (Timer alle 60 s; im Development auch per Test-Endpunkt)
         /// </summary>
-        bool TryGrantHourlyCredits(int userId);
+        void ProcessOnlineTick();
+
+        /// <summary>
+        /// Online-Einkommen für die übergebenen User (userId → Turbo) gutschreiben
+        /// </summary>
+        int GrantOnlineIncome(IReadOnlyDictionary<int, bool> online);
+
+        /// <summary>
+        /// Online-Anzahl und nächster Auszahlungstakt (LCD-Countdown)
+        /// </summary>
+        PresenceInfo GetPresenceInfo();
+
+        /// <summary>
+        /// THE PURGE: einmalige Umstellung N$ → Holz (läuft genau einmal)
+        /// </summary>
+        PurgeOutcome RunPurge(string adminName);
 
         /// <summary>
         /// Gamble credits - 50/50 chance to double or lose all
@@ -101,5 +112,48 @@ namespace NervboxDeamon.Services.Interfaces
         /// Spend credits (for minigames like Sandwichmaster where credits are consumed)
         /// </summary>
         (bool success, int newBalance, string message) SpendCredits(int userId, int amount, string reason);
+    }
+
+    public class PresenceInfo
+    {
+        /// <summary>Eingeloggte User mit mindestens einer offenen Soundhub-Verbindung</summary>
+        public int Online { get; set; }
+        /// <summary>Nächster Auszahlungstakt (UTC)</summary>
+        public DateTime NextTickAt { get; set; }
+        /// <summary>Serverzeit (UTC) zum Ausgleich der Client-Uhr</summary>
+        public DateTime ServerTime { get; set; }
+        public int IntervalSeconds { get; set; }
+        public int PerMinute { get; set; }
+        public int TurboFactor { get; set; }
+    }
+
+    public class PurgeUserEntry
+    {
+        public int UserId { get; set; }
+        public string Username { get; set; }
+        public string Role { get; set; }
+        public int OldCredits { get; set; }
+        public int OldWood { get; set; }
+        public int NewWood { get; set; }
+        public int NewCredits { get; set; }
+    }
+
+    public class PurgeResult
+    {
+        public DateTime DoneAt { get; set; }
+        public int StartCredits { get; set; }
+        public int DeletedTransactions { get; set; }
+        public bool Vacuumed { get; set; }
+        public string VacuumError { get; set; }
+        public long? DbBytesBefore { get; set; }
+        public long? DbBytesAfter { get; set; }
+        public List<PurgeUserEntry> Users { get; set; } = new();
+    }
+
+    public class PurgeOutcome
+    {
+        public bool AlreadyDone { get; set; }
+        public DateTime? DoneAt { get; set; }
+        public PurgeResult Result { get; set; }
     }
 }

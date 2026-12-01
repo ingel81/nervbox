@@ -25,7 +25,7 @@ parent/
 │   ├── deploy.ps1 / .bat       # Deployment auf den Pi (Windows)
 │   └── start-dev.ps1 / .bat    # Lokaler Dev-Server (Windows)
 │
-├── instruments/                ← Nicht versioniert (~55MB, 222 One-Shots für den Mixer)
+├── instruments/                ← Nicht versioniert (~115MB, 384 One-Shots für den Mixer: beatkit/ 99 synth., acoustic/ 32 + bass-real/ 31 CC0 Karoryfer)
 └── sounds/                     ← Nicht versioniert (~235MB, 658 MP3s)
 ```
 
@@ -63,10 +63,20 @@ POST /api/users/auth/login         # Login → JWT
 POST /api/users/auth/register      # Register (1x pro IP)
 GET  /api/tag                      # Alle Tags
 GET  /api/chat                     # Chat Historie
+GET  /api/credit                   # Eigener Kontostand + Online-Einkommen (onlineCreditsPerMinute, arcadeTurboFactor, presence)
+GET  /api/credit/presence          # Online-Anzahl + nächster Auszahlungstakt (LCD-Countdown)
+GET  /api/credit/settings          # Shekel-Einstellungen (Admin); PUT speichert (inkl. Online-N$/min, Turbo-Faktor)
+POST /api/credit/purge             # THE PURGE (Admin, genau einmal): Body {"confirm":"THE PURGE"}; 409 wenn schon gelaufen
+POST /api/credit/dev/online-tick   # Test-Hook: sofort ein Online-Takt (Admin, nur Development)
 
 SignalR Hubs:
-  /ws/soundHub                     # Sound Events (Play, Stop)
+  /ws/soundHub                     # Sound Events (Play, Stop), creditUpdate, presence, purgeDone;
+                                   # Presence: angemeldete Verbindung = online, SetArcade(bool) = Spielhallen-Turbo
   /ws/chatHub                      # Chat Messages
+
+Wirtschaft (seit THE PURGE, siehe docs/PROGRESS.md Phase 11): N$ nur fürs Online-Sein – jede Minute
+online_credits_per_minute N$ (×arcade_turbo_factor, solange ein Spiel offen ist), eine OnlineIncome-Buchung
+pro User und Stunde. Kein Stundenbonus mehr.
 
 Statisch:
   /instruments/...                 # Instrumente des Mixers (Dev: ../instruments, Pi: wwwroot/instruments)

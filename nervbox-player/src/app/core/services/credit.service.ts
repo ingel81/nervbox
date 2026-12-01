@@ -1,16 +1,17 @@
-import { Injectable, inject, signal, computed, effect } from '@angular/core';
+import { Injectable, inject, signal, computed, effect, untracked } from '@angular/core';
 import { Observable, tap } from 'rxjs';
 import { ApiService } from './api.service';
 import { AuthService } from './auth.service';
-import { SignalRService } from './signalr.service';
+import { PresenceEvent, SignalRService } from './signalr.service';
+import { ArcadeService } from './arcade.service';
 
 export interface CreditInfo {
   credits: number;
   costPerPlay: number;
   maxCredits: number;
-  hourlyCreditsEnabled: boolean;
-  hourlyCreditsAmount: number;
-  lastCreditGrantAt?: string | null;
+  onlineCreditsPerMinute: number;
+  arcadeTurboFactor: number;
+  presence?: PresenceEvent;
   isAdmin?: boolean;
   todayEarned?: number;
   todaySpent?: number;
@@ -21,10 +22,36 @@ export interface CreditSettings {
   initialCreditsUser: number;
   initialCreditsAdmin: number;
   costPerSoundPlay: number;
+  /** Altes Stundeneinkommen – entfällt seit THE PURGE (Spalten bleiben, UI blendet aus) */
   hourlyCreditsEnabled: boolean;
   hourlyCreditsAmount: number;
   maxCreditsUser: number;
   minCreditsToPlay: number;
+  onlineCreditsPerMinute: number;
+  arcadeTurboFactor: number;
+  /** Zeitpunkt von THE PURGE (UTC) oder null */
+  purgeDoneAt: string | null;
+}
+
+export interface PurgeUserEntry {
+  userId: number;
+  username: string;
+  role: string;
+  oldCredits: number;
+  oldWood: number;
+  newWood: number;
+  newCredits: number;
+}
+
+export interface PurgeResult {
+  doneAt: string;
+  startCredits: number;
+  deletedTransactions: number;
+  vacuumed: boolean;
+  vacuumError: string | null;
+  dbBytesBefore: number | null;
+  dbBytesAfter: number | null;
+  users: PurgeUserEntry[];
 }
 
 export interface CreditTransaction {
@@ -121,20 +148,22 @@ export class CreditService {
   private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
   private readonly signalR = inject(SignalRService);
+  private readonly arcade = inject(ArcadeService);
 
   // Credit state
   readonly credits = signal<number>(0);
   readonly costPerPlay = signal<number>(1);
   readonly maxCredits = signal<number>(500);
-  readonly hourlyCreditsEnabled = signal<boolean>(true);
-  readonly hourlyCreditsAmount = signal<number>(5);
+  readonly onlinePerMinute = signal<number>(1);
+  readonly turboFactor = signal<number>(3);
   readonly isLoading = signal<boolean>(false);
-  readonly lastCreditGrantAt = signal<Date | null>(null);
   readonly isAdmin = signal<boolean>(false);
   readonly todayEarned = signal<number>(0);
   readonly todaySpent = signal<number>(0);
-  /** Minute clock for the "next payout in" countdown (tooltip only) */
+  /** Sekundentakt für den Auszahlungs-Countdown im LCD */
   private readonly now = signal(Date.now());
+  /** Online-Stand aus der API (Fallback, bis der Soundhub `presence` schickt) */
+  private readonly apiPresence = signal<(PresenceEvent & { receivedAt: number }) | null>(null);
   readonly lastError = signal<string | null>(null);
 
   // Computed
@@ -145,11 +174,42 @@ export class CreditService {
     if (c >= 10000) return `${(c / 1000).toFixed(1)}K`;
     return c.toString();
   });
-  readonly creditsTooltip = computed(() => {
-    if (this.hourlyCreditsEnabled()) {
-      return `+${this.hourlyCreditsAmount()} N$/h`;
-    }
-    return 'Shekel Konto';
+  /** Neuester Online-Stand (Soundhub hat Vorrang, API nur als Startwert) */
+  private readonly presence = computed(() => {
+    const hub = this.signalR.presence();
+    const api = this.apiPresence();
+    if (!hub) return api;
+    if (!api) return hub;
+    return hub.receivedAt >= api.receivedAt ? hub : api;
+  });
+
+  /** Eingeloggte User mit offener Verbindung */
+  readonly onlineCount = computed(() => this.presence()?.online ?? 0);
+  /** Spielhallen-Spiel offen → Turbo */
+  readonly turbo = computed(() => this.arcade.running() && this.turboFactor() > 1);
+  /** N$ beim nächsten Takt (Turbo eingerechnet) */
+  readonly incomePerTick = computed(
+    () => this.onlinePerMinute() * (this.turbo() ? this.turboFactor() : 1),
+  );
+  /** Kein Zuwachs: Limit erreicht (Nicht-Admins) oder Einkommen abgeschaltet */
+  readonly incomePaused = computed(
+    () => this.onlinePerMinute() <= 0 || (!this.isAdmin() && this.credits() >= this.maxCredits()),
+  );
+  /** Sekunden bis zur nächsten Gutschrift (Serverzeit ausgeglichen, rollt weiter, falls ein Takt fehlt) */
+  readonly secondsToNext = computed(() => {
+    const p = this.presence();
+    if (!p) return null;
+    const interval = Math.max(1, p.intervalSeconds) * 1000;
+    const next = p.receivedAt + (Date.parse(p.nextTickAt) - Date.parse(p.serverTime));
+    let ms = next - this.now();
+    if (ms < 0) ms = ((ms % interval) + interval) % interval;
+    return Math.ceil(ms / 1000);
+  });
+  /** „0:42“ */
+  readonly countdownLabel = computed(() => {
+    const s = this.secondsToNext();
+    if (s === null) return '-:--';
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   });
 
   /** Multi-line wallet tooltip: exact balance, income, today's movements, plays left. */
@@ -159,24 +219,23 @@ export class CreditService {
     const cost = this.costPerPlay();
     const lines = [`Kontostand: ${fmt(credits)} N$`];
 
-    if (this.hourlyCreditsEnabled()) {
-      const capped = !this.isAdmin() && credits >= this.maxCredits();
-      if (capped) {
-        lines.push(
-          `Zuwachs: +${fmt(this.hourlyCreditsAmount())} N$/h · pausiert (Limit ${fmt(this.maxCredits())} N$)`,
-        );
-      } else {
-        const last = this.lastCreditGrantAt();
-        let next = '';
-        if (last) {
-          const mins = Math.ceil((last.getTime() + 3600_000 - this.now()) / 60_000);
-          next = mins > 0 ? ` · nächste in ${mins} min` : ' · nächste gleich';
-        }
-        lines.push(`Zuwachs: +${fmt(this.hourlyCreditsAmount())} N$/h${next}`);
-      }
-    } else {
+    if (this.onlinePerMinute() <= 0) {
       lines.push('Zuwachs: keiner');
+    } else if (!this.isAdmin() && credits >= this.maxCredits()) {
+      lines.push(
+        `Zuwachs: +${fmt(this.onlinePerMinute())} N$/min online · pausiert (Limit ${fmt(this.maxCredits())} N$)`,
+      );
+    } else {
+      lines.push(
+        `Zuwachs: +${fmt(this.incomePerTick())} N$/min online · nächste in ${this.countdownLabel()}`,
+      );
+      lines.push(
+        this.turbo()
+          ? `Spielhallen-Turbo aktiv (×${this.turboFactor()})`
+          : `Spielhalle offen = Turbo ×${this.turboFactor()}`,
+      );
     }
+    lines.push(`Online: ${fmt(this.onlineCount())}`);
 
     lines.push(`Heute: +${fmt(this.todayEarned())} / −${fmt(this.todaySpent())} N$`);
     if (cost > 0) {
@@ -187,7 +246,7 @@ export class CreditService {
   });
 
   constructor() {
-    setInterval(() => this.now.set(Date.now()), 30_000);
+    setInterval(() => this.now.set(Date.now()), 1000);
 
     // Listen for SignalR credit updates
     effect(() => {
@@ -195,6 +254,11 @@ export class CreditService {
       if (update && update.userId === this.auth.currentUser()?.id) {
         this.credits.set(update.credits);
       }
+    });
+
+    // THE PURGE gelaufen → Kontostand neu laden
+    effect(() => {
+      if (this.signalR.purgeDone() > 0) untracked(() => this.loadCredits());
     });
 
     // Load credits when user logs in
@@ -224,11 +288,9 @@ export class CreditService {
         this.credits.set(info.credits);
         this.costPerPlay.set(info.costPerPlay);
         this.maxCredits.set(info.maxCredits);
-        this.hourlyCreditsEnabled.set(info.hourlyCreditsEnabled);
-        this.hourlyCreditsAmount.set(info.hourlyCreditsAmount);
-        this.lastCreditGrantAt.set(
-          info.lastCreditGrantAt ? new Date(info.lastCreditGrantAt) : null,
-        );
+        this.onlinePerMinute.set(info.onlineCreditsPerMinute ?? 1);
+        this.turboFactor.set(info.arcadeTurboFactor ?? 1);
+        if (info.presence) this.apiPresence.set({ ...info.presence, receivedAt: Date.now() });
         this.isAdmin.set(!!info.isAdmin);
         this.todayEarned.set(info.todayEarned ?? 0);
         this.todaySpent.set(info.todaySpent ?? 0);
@@ -256,6 +318,11 @@ export class CreditService {
 
   updateSettings(settings: Partial<CreditSettings>): Observable<CreditSettings> {
     return this.api.put<CreditSettings>('/credit/settings', settings);
+  }
+
+  /** THE PURGE (Admin, genau einmal): Bestätigung muss exakt "THE PURGE" lauten */
+  runPurge(confirm: string): Observable<PurgeResult> {
+    return this.api.post<PurgeResult>('/credit/purge', { confirm });
   }
 
   grantCredits(request: CreditGrantRequest): Observable<CreditGrantResponse> {

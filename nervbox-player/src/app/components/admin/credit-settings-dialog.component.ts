@@ -10,7 +10,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDividerModule } from '@angular/material/divider';
-import { CreditService, CreditSettings } from '../../core/services/credit.service';
+import { CreditService, CreditSettings, PurgeResult } from '../../core/services/credit.service';
 
 @Component({
   selector: 'app-credit-settings-dialog',
@@ -107,36 +107,40 @@ import { CreditService, CreditSettings } from '../../core/services/credit.servic
             </div>
           </div>
           <div class="nk-section">
-            <h3 class="nk-section__title">Stündliche Bonus-N$</h3>
-            <span class="cs-switch">
-              <button
-                type="button"
-                role="switch"
-                [attr.aria-checked]="s.hourlyCreditsEnabled"
-                [class]="s.hourlyCreditsEnabled ? 'nk-switch nk-switch--on' : 'nk-switch'"
-                aria-label="Stündliche N$ aktiviert"
-                (click)="s.hourlyCreditsEnabled = !s.hourlyCreditsEnabled"
+            <h3 class="nk-section__title">Online-Einkommen</h3>
+            <div class="cs-grid">
+              <label class="nk-field"
+                ><span class="nk-label">N$ pro Minute online</span
+                ><span class="nk-input"
+                  ><input
+                    class="nk-input__field cs-num"
+                    type="number"
+                    min="0"
+                    max="1000"
+                    [(ngModel)]="s.onlineCreditsPerMinute"
+                    aria-label="N$ pro Minute online"
+                  /><span class="cs-unit">N$</span></span
+                ><span class="nk-field__hint"
+                  >Jede Minute für alle Eingeloggten mit offener Nervbox (auch im Hintergrund); 0 =
+                  aus</span
+                ></label
               >
-                <span class="nk-switch__knob" aria-hidden="true"></span>
-              </button>
-              Stündliche N$ aktiviert
-            </span>
-            @if (s.hourlyCreditsEnabled) {
-              <div class="cs-grid">
-                <label class="nk-field"
-                  ><span class="nk-label">N$ pro Stunde</span
-                  ><span class="nk-input"
-                    ><input
-                      class="nk-input__field cs-num"
-                      type="number"
-                      min="1"
-                      [(ngModel)]="s.hourlyCreditsAmount"
-                      aria-label="N$ pro Stunde"
-                    /><span class="cs-unit">N$</span></span
-                  ><span class="nk-field__hint">Automatische Gutschrift jede Stunde</span></label
-                >
-              </div>
-            }
+              <label class="nk-field"
+                ><span class="nk-label">Spielhallen-Turbo</span
+                ><span class="nk-input"
+                  ><input
+                    class="nk-input__field cs-num"
+                    type="number"
+                    min="1"
+                    max="100"
+                    [(ngModel)]="s.arcadeTurboFactor"
+                    aria-label="Spielhallen-Turbo Faktor"
+                  /><span class="cs-unit">×</span></span
+                ><span class="nk-field__hint"
+                  >Faktor, solange ein Spielhallen-Spiel offen ist; 1 = kein Turbo</span
+                ></label
+              >
+            </div>
           </div>
           <div class="nk-section">
             <h3 class="nk-section__title">Limits</h3>
@@ -154,6 +158,72 @@ import { CreditService, CreditSettings } from '../../core/services/credit.servic
                 ><span class="nk-field__hint">Obergrenze für normale User</span></label
               >
             </div>
+          </div>
+          <div class="nk-section">
+            <h3 class="nk-section__title">THE PURGE</h3>
+            @if (purgeResult(); as r) {
+              <div class="nk-alert" role="status">
+                <span class="nk-alert__title">THE PURGE ist durch</span>
+                {{ r.users.length }} User umgestellt, {{ fmt(r.deletedTransactions) }} alte
+                Buchungen gelöscht, alle starten mit {{ r.startCredits }} N$.
+                @if (r.vacuumed) {
+                  DB {{ mb(r.dbBytesBefore) }} → {{ mb(r.dbBytesAfter) }}.
+                } @else {
+                  VACUUM fehlgeschlagen: {{ r.vacuumError }}
+                }
+              </div>
+              <div class="nk-well cs-purge-list" role="table" aria-label="Ergebnis THE PURGE">
+                <div class="cs-purge-row cs-purge-row--head" role="row">
+                  <span role="columnheader" class="cs-purge-name">User</span>
+                  <span role="columnheader">alt N$</span>
+                  <span role="columnheader">alt Holz</span>
+                  <span role="columnheader">neu Holz</span>
+                </div>
+                @for (u of r.users; track u.userId) {
+                  <div class="cs-purge-row" role="row">
+                    <span role="cell" class="cs-purge-name">{{ u.username }}</span>
+                    <span role="cell">{{ fmt(u.oldCredits) }}</span>
+                    <span role="cell">{{ fmt(u.oldWood) }}</span>
+                    <span role="cell" class="cs-purge-new">{{ fmt(u.newWood) }}</span>
+                  </div>
+                }
+              </div>
+            } @else if (s.purgeDoneAt) {
+              <p class="cs-purge-text">
+                Gelaufen am {{ s.purgeDoneAt | date: 'dd.MM.yyyy HH:mm' }} – läuft nur einmal.
+              </p>
+            } @else {
+              <div class="nk-alert">
+                <span class="nk-alert__title">Einmalig, nicht umkehrbar</span>
+                Alle N$ werden zu Holz: Holz = ⌊(N$ / 10.000)² / 2⌋, altes Holz verbrennt. Danach
+                hat jeder {{ s.initialCreditsUser }} N$, alle alten Buchungen sind weg. Vorher ein
+                DB-Backup machen!
+              </div>
+              <label class="nk-field"
+                ><span class="nk-label">Zum Bestätigen „THE PURGE“ eintippen</span
+                ><span class="nk-input"
+                  ><input
+                    class="nk-input__field cs-purge-input"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                    [ngModel]="purgeConfirm()"
+                    (ngModelChange)="purgeConfirm.set($event)"
+                    aria-label="Bestätigung THE PURGE"
+                    placeholder="THE PURGE" /></span
+              ></label>
+              <button
+                type="button"
+                class="nk-key nk-key--danger cs-purge-go"
+                [disabled]="purgeConfirm() !== 'THE PURGE' || purging()"
+                (click)="runPurge()"
+              >
+                @if (purging()) {
+                  <span class="nk-spin" aria-hidden="true"></span>
+                }
+                THE PURGE starten
+              </button>
+            }
           </div>
         </div>
         <footer class="nk-dialog__foot">
@@ -218,6 +288,48 @@ import { CreditService, CreditSettings } from '../../core/services/credit.servic
       font: 600 15px var(--nk-font-ui);
       padding: 2px 0;
     }
+    .cs-purge-text {
+      margin: 0;
+      font: 500 13px var(--nk-font-mono);
+      color: var(--nk-iv-2);
+    }
+    .cs-purge-input {
+      font: 600 15px var(--nk-font-mono);
+      letter-spacing: 2px;
+    }
+    .cs-purge-go {
+      align-self: flex-start;
+    }
+    .cs-purge-list {
+      max-height: 260px;
+      overflow-y: auto;
+    }
+    .cs-purge-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 80px 64px 64px;
+      gap: 8px;
+      padding: 4px 8px;
+      border-bottom: 1px solid rgb(0 0 0 / 0.38);
+      font: 500 13px var(--nk-font-mono);
+      color: var(--nk-iv);
+      text-align: right;
+    }
+    .cs-purge-row--head {
+      font-weight: 700;
+      font-size: 11px;
+      color: var(--nk-iv-2);
+      text-transform: uppercase;
+    }
+    .cs-purge-name {
+      text-align: left;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .cs-purge-new {
+      color: #ffffff;
+      font-weight: 700;
+    }
     @media (max-width: 520px) {
       .cs-grid {
         grid-template-columns: 1fr;
@@ -234,6 +346,41 @@ export class CreditSettingsDialogComponent implements OnInit {
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly settings = signal<CreditSettings | null>(null);
+  readonly purgeConfirm = signal('');
+  readonly purging = signal(false);
+  readonly purgeResult = signal<PurgeResult | null>(null);
+
+  fmt(n: number): string {
+    return n.toLocaleString('de-DE');
+  }
+
+  mb(bytes: number | null): string {
+    return bytes === null
+      ? '?'
+      : `${(bytes / 1048576).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`;
+  }
+
+  runPurge(): void {
+    if (this.purgeConfirm() !== 'THE PURGE' || this.purging()) return;
+    this.purging.set(true);
+    this.creditService.runPurge(this.purgeConfirm()).subscribe({
+      next: (result) => {
+        this.purgeResult.set(result);
+        this.settings.update((s) => (s ? { ...s, purgeDoneAt: result.doneAt } : s));
+        this.purging.set(false);
+        this.creditService.loadCredits();
+      },
+      error: (err: { status?: number; error?: { error?: string } }) => {
+        const msg =
+          err.status === 409
+            ? 'THE PURGE ist schon gelaufen'
+            : (err.error?.error ?? 'THE PURGE fehlgeschlagen');
+        this.snackBar.open(msg, 'OK', { duration: 5000 });
+        this.purging.set(false);
+        if (err.status === 409) this.loadSettings();
+      },
+    });
+  }
 
   ngOnInit(): void {
     this.loadSettings();

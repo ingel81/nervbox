@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -26,17 +30,25 @@ namespace NervboxDeamon.Services
         private readonly IHubContext<ChatHub> _chatHub;
         private CreditSettings _cachedSettings;
         private readonly object _settingsLock = new object();
-        private Timer _hourlyTimer;
+        private readonly PresenceService _presence;
+        private Timer _onlineTimer;
         private bool _disposed;
+
+        /// <summary>Takt des Online-Einkommens (fest 60 s).</summary>
+        public static readonly TimeSpan OnlineTickInterval = TimeSpan.FromSeconds(60);
+        private DateTime _nextOnlineTickUtc = DateTime.UtcNow.Add(OnlineTickInterval);
+        private int _onlineTickRunning;
         private static readonly Random _random = new Random();
 
         public CreditService(
             IServiceProvider serviceProvider,
             ILogger<CreditService> logger,
             IHubContext<SoundHub> soundHub,
-            IHubContext<ChatHub> chatHub)
+            IHubContext<ChatHub> chatHub,
+            PresenceService presence)
         {
             _serviceProvider = serviceProvider;
+            _presence = presence;
             _logger = logger;
             _soundHub = soundHub;
             _chatHub = chatHub;
@@ -47,13 +59,16 @@ namespace NervboxDeamon.Services
             EnsureDefaultSettings();
             _cachedSettings = LoadSettings();
 
-            // Start hourly credit timer (check every minute, but only grant once per hour)
-            _hourlyTimer = new Timer(
-                callback: _ => ProcessHourlyCredits(),
+            // THE PURGE: Online-Einkommen statt stündlicher Pauschale. Ein Takt alle 60 s; der
+            // nächste Zeitpunkt geht an die Clients (Countdown im LCD).
+            _nextOnlineTickUtc = DateTime.UtcNow.Add(OnlineTickInterval);
+            _onlineTimer = new Timer(
+                callback: _ => ProcessOnlineTick(),
                 state: null,
-                dueTime: TimeSpan.FromMinutes(1),
-                period: TimeSpan.FromMinutes(5) // Check every 5 minutes
+                dueTime: OnlineTickInterval,
+                period: OnlineTickInterval
             );
+            _presence.OnlineCountChanged += _ => BroadcastPresence();
 
             _logger.LogInformation("CreditService initialized");
         }
@@ -233,6 +248,9 @@ namespace NervboxDeamon.Services
             settings.HourlyCreditsAmount = newSettings.HourlyCreditsAmount;
             settings.MaxCreditsUser = newSettings.MaxCreditsUser;
             settings.MinCreditsToPlay = newSettings.MinCreditsToPlay;
+            settings.OnlineCreditsPerMinute = newSettings.OnlineCreditsPerMinute;
+            settings.ArcadeTurboFactor = newSettings.ArcadeTurboFactor;
+            // PurgeDoneAt wird nur von RunPurge gesetzt, nie über die Einstellungen
 
             db.SaveChanges();
 
@@ -287,153 +305,317 @@ namespace NervboxDeamon.Services
             }
         }
 
-        public void ProcessHourlyCredits()
-        {
-            lock (BalanceLock)
-            {
-            // Don't process if disposed
-            if (_disposed)
-            {
-                return;
-            }
-
-            var settings = GetSettings();
-            if (!settings.HourlyCreditsEnabled)
-            {
-                return;
-            }
-
-            try
-            {
-                // Double-check disposed state right before creating scope (race condition protection)
-                if (_disposed)
-                {
-                    return;
-                }
-
-                using var scope = _serviceProvider.CreateScope();
-                var db = scope.ServiceProvider.GetRequiredService<NervboxDBContext>();
-
-                var oneHourAgo = DateTime.UtcNow.AddHours(-1);
-                var eligibleUsers = db.Users
-                    .Where(u => u.IsActive && u.Role != "system")
-                    .Where(u => u.LastCreditGrantAt == null || u.LastCreditGrantAt < oneHourAgo)
-                    .Where(u => u.Role == "admin" || u.Credits < settings.MaxCreditsUser)
-                    .ToList();
-
-                foreach (var user in eligibleUsers)
-                {
-                    var amountToGrant = settings.HourlyCreditsAmount;
-                    var newBalance = user.Credits + amountToGrant;
-                    // Non-admins have a credit cap
-                    if (user.Role != "admin" && newBalance > settings.MaxCreditsUser)
-                    {
-                        amountToGrant = settings.MaxCreditsUser - user.Credits;
-                    }
-
-                    if (amountToGrant > 0)
-                    {
-                        user.Credits += amountToGrant;
-                        user.LastCreditGrantAt = DateTime.UtcNow;
-
-                        var transaction = new CreditTransaction
-                        {
-                            UserId = user.Id,
-                            Amount = amountToGrant,
-                            TransactionType = CreditTransactionType.HourlyBonus,
-                            Description = "Hourly bonus credits",
-                            BalanceAfter = user.Credits
-                        };
-
-                        db.CreditTransactions.Add(transaction);
-                        BroadcastCreditUpdate(user.Id, user.Credits);
-                    }
-                }
-
-                if (eligibleUsers.Any())
-                {
-                    db.SaveChanges();
-                    _logger.LogDebug($"Granted hourly credits to {eligibleUsers.Count} users");
-                }
-            }
-            catch (ObjectDisposedException)
-            {
-                // Service is shutting down, ignore
-                _logger.LogDebug("Hourly credits processing skipped - service is disposing");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error processing hourly credits");
-            }
-            }
-        }
-
         public void AdminGrantCredits(int userId, int amount, string reason)
         {
             AddCredits(userId, amount, CreditTransactionType.AdminGrant, reason ?? "Admin grant");
         }
 
-        public bool TryGrantHourlyCredits(int userId)
+        // ------------------------------------------------------------------------------------
+        // Online-Einkommen (THE PURGE): jede Minute N$ für alle eingeloggten User mit offener
+        // Soundhub-Verbindung, × Turbo-Faktor solange ein Spielhallen-Spiel läuft.
+        // ------------------------------------------------------------------------------------
+
+        private static readonly Regex OnlineMinutesRx = new Regex(@"(\d+) Min(?:, davon (\d+) Turbo)?", RegexOptions.Compiled);
+        private static readonly CultureInfo De = CultureInfo.GetCultureInfo("de-DE");
+        private static TimeZoneInfo _berlin;
+
+        private static DateTime NowBerlin()
         {
+            try
+            {
+                _berlin ??= TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+                return TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, _berlin);
+            }
+            catch
+            {
+                return DateTime.Now;
+            }
+        }
+
+        public void ProcessOnlineTick()
+        {
+            if (_disposed) return;
+            if (Interlocked.Exchange(ref _onlineTickRunning, 1) == 1) return;
+            try
+            {
+                _nextOnlineTickUtc = DateTime.UtcNow.Add(OnlineTickInterval);
+                GrantOnlineIncome(_presence.Snapshot());
+            }
+            catch (ObjectDisposedException)
+            {
+                _logger.LogDebug("Online tick skipped - service is disposing");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error processing online income");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _onlineTickRunning, 0);
+                if (!_disposed) BroadcastPresence();
+            }
+        }
+
+        /// <summary>
+        /// Schreibt allen übergebenen Online-Usern eine Minute gut (userId → Turbo). Eine
+        /// OnlineIncome-Zeile pro User und Stunde (RelatedEntityId "online:yyyy-MM-ddTHH", Ortszeit Berlin),
+        /// die fortgeschrieben wird, statt einer Zeile pro Minute. Liefert die Zahl der Gutschriften.
+        /// </summary>
+        public int GrantOnlineIncome(IReadOnlyDictionary<int, bool> online)
+        {
+            if (online == null || online.Count == 0) return 0;
+
+            var granted = new List<(int userId, int balance, int before)>();
             lock (BalanceLock)
             {
-            var settings = GetSettings();
-            if (!settings.HourlyCreditsEnabled)
-            {
-                return false;
-            }
+                if (_disposed) return 0;
+                var settings = GetSettings();
+                var perMinute = settings.OnlineCreditsPerMinute;
+                if (perMinute <= 0) return 0;
+                var factor = Math.Max(1, settings.ArcadeTurboFactor);
 
-            using var scope = _serviceProvider.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<NervboxDBContext>();
+                using var scope = _serviceProvider.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<NervboxDBContext>();
 
-            var user = db.Users.Find(userId);
-            if (user == null || !user.IsActive || user.Role == "system")
-            {
-                return false;
-            }
+                var ids = online.Keys.ToList();
+                var users = db.Users
+                    .Where(u => ids.Contains(u.Id) && u.IsActive && u.Role != "system")
+                    .ToList();
+                if (users.Count == 0) return 0;
 
-            var oneHourAgo = DateTime.UtcNow.AddHours(-1);
-            if (user.LastCreditGrantAt != null && user.LastCreditGrantAt >= oneHourAgo)
-            {
-                return false;
-            }
+                var local = NowBerlin();
+                var hourKey = "online:" + local.ToString("yyyy-MM-ddTHH", CultureInfo.InvariantCulture);
+                var rows = db.CreditTransactions
+                    .Where(t => t.TransactionType == CreditTransactionType.OnlineIncome
+                                && t.RelatedEntityId == hourKey
+                                && ids.Contains(t.UserId))
+                    .ToList()
+                    .GroupBy(t => t.UserId)
+                    .ToDictionary(g => g.Key, g => g.OrderBy(t => t.Id).First());
+                var now = DateTime.UtcNow;
 
-            // Non-admins have a credit cap
-            if (user.Role != "admin" && user.Credits >= settings.MaxCreditsUser)
-            {
-                return false;
-            }
-
-            var amountToGrant = settings.HourlyCreditsAmount;
-            var newBalance = user.Credits + amountToGrant;
-            if (user.Role != "admin" && newBalance > settings.MaxCreditsUser)
-            {
-                amountToGrant = settings.MaxCreditsUser - user.Credits;
-            }
-
-            if (amountToGrant > 0)
-            {
-                user.Credits += amountToGrant;
-                user.LastCreditGrantAt = DateTime.UtcNow;
-
-                var transaction = new CreditTransaction
+                foreach (var user in users)
                 {
-                    UserId = userId,
-                    Amount = amountToGrant,
-                    TransactionType = CreditTransactionType.HourlyBonus,
-                    Description = "Hourly bonus credits",
-                    BalanceAfter = user.Credits
-                };
+                    var turbo = online.TryGetValue(user.Id, out var t) && t;
+                    var amount = perMinute * (turbo ? factor : 1);
+                    if (user.Role != "admin" && user.Credits + amount > settings.MaxCreditsUser)
+                    {
+                        amount = settings.MaxCreditsUser - user.Credits;
+                    }
+                    if (amount <= 0) continue;
 
-                db.CreditTransactions.Add(transaction);
-                db.SaveChanges();
+                    var before = user.Credits;
+                    user.Credits += amount;
 
-                _logger.LogDebug($"Granted {amountToGrant} hourly credits to user {userId}");
-                BroadcastCreditUpdate(userId, user.Credits);
-                return true;
+                    if (!rows.TryGetValue(user.Id, out var row))
+                    {
+                        row = new CreditTransaction
+                        {
+                            UserId = user.Id,
+                            Amount = 0,
+                            TransactionType = CreditTransactionType.OnlineIncome,
+                            RelatedEntityId = hourKey,
+                            Description = ""
+                        };
+                        db.CreditTransactions.Add(row);
+                        rows[user.Id] = row;
+                    }
+
+                    var m = OnlineMinutesRx.Match(row.Description ?? "");
+                    var minutes = (m.Success ? int.Parse(m.Groups[1].Value) : 0) + 1;
+                    var turboMinutes = (m.Success && m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : 0) + (turbo ? 1 : 0);
+
+                    row.Amount += amount;
+                    row.BalanceAfter = user.Credits;
+                    row.CreatedAt = now;
+                    row.Description = $"Online-Einkommen {local.Hour:00}–{(local.Hour + 1) % 24:00} Uhr: {minutes} Min"
+                                      + (turboMinutes > 0 ? $", davon {turboMinutes} Turbo" : "");
+
+                    granted.Add((user.Id, user.Credits, before));
+                }
+
+                if (granted.Count > 0) db.SaveChanges();
             }
 
-            return false;
+            foreach (var (userId, balance, before) in granted)
+            {
+                BroadcastCreditUpdate(userId, balance);
+                // Reichtums-Abzeichen nur beim Überschreiten der Schwellen prüfen (nicht jede Minute)
+                if ((before < 500 && balance >= 500) || (before < 1000 && balance >= 1000))
+                {
+                    try
+                    {
+                        _serviceProvider.GetService<IAchievementService>()?.CheckWealthAchievements(userId, balance);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning($"Failed to check credit achievements: {ex.Message}");
+                    }
+                }
+            }
+
+            if (granted.Count > 0)
+            {
+                _logger.LogDebug($"Online income granted to {granted.Count} users");
+            }
+            return granted.Count;
+        }
+
+        public PresenceInfo GetPresenceInfo()
+        {
+            var s = GetSettings();
+            return new PresenceInfo
+            {
+                Online = _presence.OnlineCount,
+                NextTickAt = DateTime.SpecifyKind(_nextOnlineTickUtc, DateTimeKind.Utc),
+                ServerTime = DateTime.UtcNow,
+                IntervalSeconds = (int)OnlineTickInterval.TotalSeconds,
+                PerMinute = s.OnlineCreditsPerMinute,
+                TurboFactor = Math.Max(1, s.ArcadeTurboFactor)
+            };
+        }
+
+        private void BroadcastPresence()
+        {
+            try
+            {
+                _soundHub.Clients.All.SendAsync("presence", GetPresenceInfo());
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast presence");
+            }
+        }
+
+        // ------------------------------------------------------------------------------------
+        // THE PURGE: einmalige Umstellung. N$ → Holz (floor((N$/10000)^2 / 2)), altes Holz verbrannt,
+        // N$ zurück auf Start-N$, alle alten Buchungen gelöscht, je User eine Purge-Buchung.
+        // ------------------------------------------------------------------------------------
+
+        /// <summary>floor((credits / 10000)^2 / 2), exakt in Ganzzahlen; ≤ 0 N$ ergibt 0 Holz.</summary>
+        public static int PurgeWoodFor(int credits)
+        {
+            if (credits <= 0) return 0;
+            var wood = (long)credits * credits / 200_000_000L;
+            return wood > int.MaxValue ? int.MaxValue : (int)wood;
+        }
+
+        public PurgeOutcome RunPurge(string adminName)
+        {
+            var result = new PurgeResult();
+            lock (BalanceLock)
+            {
+                using var scope = _serviceProvider.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<NervboxDBContext>();
+
+                using var tx = db.Database.BeginTransaction();
+                var settings = db.CreditSettings.OrderBy(c => c.Id).First();
+                if (settings.PurgeDoneAt != null)
+                {
+                    return new PurgeOutcome
+                    {
+                        AlreadyDone = true,
+                        DoneAt = DateTime.SpecifyKind(settings.PurgeDoneAt.Value, DateTimeKind.Utc)
+                    };
+                }
+
+                var start = settings.InitialCreditsUser;
+                var now = DateTime.UtcNow;
+                var users = db.Users.Where(u => u.Role != "system").OrderBy(u => u.Id).ToList();
+
+                result.DeletedTransactions = db.CreditTransactions.ExecuteDelete();
+
+                foreach (var u in users)
+                {
+                    var entry = new PurgeUserEntry
+                    {
+                        UserId = u.Id,
+                        Username = u.Username,
+                        Role = u.Role,
+                        OldCredits = u.Credits,
+                        OldWood = u.Wood,
+                        NewWood = PurgeWoodFor(u.Credits),
+                        NewCredits = start
+                    };
+                    result.Users.Add(entry);
+
+                    u.Credits = start;
+                    u.Wood = entry.NewWood;
+                    db.CreditTransactions.Add(new CreditTransaction
+                    {
+                        UserId = u.Id,
+                        Amount = start - entry.OldCredits,
+                        TransactionType = CreditTransactionType.Purge,
+                        Description = $"THE PURGE: {entry.OldCredits.ToString("N0", De)} N$ → {entry.NewWood.ToString("N0", De)} Holz "
+                                      + $"(altes Holz {entry.OldWood.ToString("N0", De)} verbrannt), Neustart mit {start} N$",
+                        BalanceAfter = start,
+                        CreatedAt = now,
+                        RelatedEntityId = "purge"
+                    });
+                }
+
+                settings.PurgeDoneAt = now;
+                db.SaveChanges();
+                tx.Commit();
+
+                result.DoneAt = DateTime.SpecifyKind(now, DateTimeKind.Utc);
+                result.StartCredits = start;
+                lock (_settingsLock)
+                {
+                    _cachedSettings = settings;
+                }
+            }
+
+            _logger.LogWarning($"THE PURGE ausgeführt von {adminName}: {result.Users.Count} User, {result.DeletedTransactions} Buchungen gelöscht");
+            foreach (var e in result.Users)
+            {
+                _logger.LogWarning($"THE PURGE: #{e.UserId} {e.Username} ({e.Role}): {e.OldCredits} N$ / {e.OldWood} Holz -> {e.NewCredits} N$ / {e.NewWood} Holz");
+            }
+
+            // VACUUM außerhalb der Transaktion: die gelöschten Buchungen geben die Datei frei.
+            try
+            {
+                using var scope = _serviceProvider.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<NervboxDBContext>();
+                var path = db.Database.GetDbConnection().DataSource;
+                result.DbBytesBefore = FileSize(path);
+                db.Database.ExecuteSqlRaw("VACUUM;");
+                db.Database.ExecuteSqlRaw("PRAGMA wal_checkpoint(TRUNCATE);");
+                result.DbBytesAfter = FileSize(path);
+                result.Vacuumed = true;
+                _logger.LogWarning($"THE PURGE: VACUUM ok, DB {result.DbBytesBefore} -> {result.DbBytesAfter} Bytes");
+            }
+            catch (Exception ex)
+            {
+                result.VacuumError = ex.Message;
+                _logger.LogError(ex, "THE PURGE: VACUUM fehlgeschlagen (Purge selbst ist gespeichert)");
+            }
+
+            foreach (var e in result.Users)
+            {
+                BroadcastCreditUpdate(e.UserId, e.NewCredits);
+            }
+            try
+            {
+                _soundHub.Clients.All.SendAsync("purgeDone", new { DoneAt = result.DoneAt });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast purge");
+            }
+
+            return new PurgeOutcome { Result = result, DoneAt = result.DoneAt };
+        }
+
+        private static long? FileSize(string path)
+        {
+            try
+            {
+                return string.IsNullOrEmpty(path) || !File.Exists(path) ? null : new FileInfo(path).Length;
+            }
+            catch
+            {
+                return null;
             }
         }
 
@@ -1238,12 +1420,12 @@ namespace NervboxDeamon.Services
             _disposed = true;
 
             // Stop the timer first (prevent new callbacks)
-            if (_hourlyTimer != null)
+            if (_onlineTimer != null)
             {
                 // Disable the timer before disposing
-                _hourlyTimer.Change(Timeout.Infinite, Timeout.Infinite);
-                _hourlyTimer.Dispose();
-                _hourlyTimer = null;
+                _onlineTimer.Change(Timeout.Infinite, Timeout.Infinite);
+                _onlineTimer.Dispose();
+                _onlineTimer = null;
             }
 
             _logger.LogInformation("CreditService disposed");

@@ -216,7 +216,10 @@ const KNOB_ANGLE: Record<SortOption, number> = {
                   <span class="nk-lcd__digits">{{ creditService.creditsFormatted() }}</span>
                 </span>
               </span>
-              <span class="nk-lcd__label">{{ creditService.costPerPlay() }} N$/SOUND</span>
+              <span class="nk-lcd__label"
+                ><span class="deck-wide">{{ creditService.costPerPlay() }} N$/SOUND</span
+                ><span class="deck-narrow deck-next">{{ incomeShort() }}</span></span
+              >
             </button>
             <span class="nk-lcd__div" aria-hidden="true"></span>
             <button
@@ -236,18 +239,44 @@ const KNOB_ANGLE: Record<SortOption, number> = {
                   <span class="nk-lcd__digits">{{ inventoryService.wood() }}</span>
                 </span>
               </span>
-              <span class="nk-lcd__label">&nbsp;</span>
+              <span class="nk-lcd__label"
+                ><span class="deck-wide">&nbsp;</span
+                ><span class="deck-narrow deck-online"
+                  >● {{ creditService.onlineCount() }} ONLINE</span
+                ></span
+              >
             </button>
-            @if (creditService.hourlyCreditsEnabled()) {
-              <span class="nk-lcd__div" aria-hidden="true"></span>
-              <div class="nk-lcd__cell deck-income" matTooltip="Stündliches Einkommen">
-                <span class="nk-lcd__label">● ONLINE-BONUS</span>
-                <span class="nk-lcd__value nk-lcd__value--md"
-                  >+{{ creditService.hourlyCreditsAmount() }} N$/h</span
-                >
-                <span class="nk-lcd__label">STÜNDLICH</span>
-              </div>
-            }
+            <span class="nk-lcd__div" aria-hidden="true"></span>
+            <div
+              class="nk-lcd__cell deck-income"
+              role="group"
+              [matTooltip]="creditService.walletTooltip()"
+              matTooltipClass="nk-tip-multiline"
+              [attr.aria-label]="incomeAria()"
+            >
+              <span class="nk-lcd__label deck-online"
+                >● ONLINE {{ creditService.onlineCount() }}</span
+              >
+              <span class="nk-lcd__value nk-lcd__value--md deck-next">
+                @if (creditService.incomePaused()) {
+                  PAUSE
+                } @else {
+                  +{{ creditService.incomePerTick() }}<span class="deck-in"> IN</span>
+                  {{ creditService.countdownLabel() }}
+                }
+              </span>
+              <span class="nk-lcd__label">
+                @if (creditService.incomePaused()) {
+                  LIMIT ERREICHT
+                } @else if (creditService.turbo()) {
+                  <span class="nk-lcd__tag nk-lcd__tag--blink"
+                    >TURBO ×{{ creditService.turboFactor() }}</span
+                  >
+                } @else {
+                  N$ PRO MINUTE
+                }
+              </span>
+            </div>
           </div>
         </div>
       }
@@ -660,6 +689,10 @@ const KNOB_ANGLE: Record<SortOption, number> = {
       cursor: default;
       min-width: 92px;
     }
+    /* Online-Einkommen: breit eigene LCD-Zelle, schmal in den unteren Zeilen der anderen Zellen */
+    .deck-narrow {
+      display: none;
+    }
     .deck-spacer {
       flex: 1;
     }
@@ -700,10 +733,17 @@ const KNOB_ANGLE: Record<SortOption, number> = {
         width: 180px;
       }
     }
-    @media (max-width: 1500px) {
+    /* Online-Zelle braucht ~110 px: darunter wandert die Info in die unteren LCD-Zeilen */
+    @media (max-width: 1560px) {
       .deck-income,
       .deck-lcd .nk-lcd__div:has(+ .deck-income) {
         display: none;
+      }
+      .deck-wide {
+        display: none;
+      }
+      .deck-narrow {
+        display: inline;
       }
       .deck-lcd {
         width: auto;
@@ -885,7 +925,6 @@ const KNOB_ANGLE: Record<SortOption, number> = {
       }
       .deck .deck-spacer,
       .deck .deck-tools,
-      .deck .deck-income,
       .deck .nk-ctl .nk-label,
       .deck .nk-logo__sub {
         display: none;
@@ -911,6 +950,25 @@ const KNOB_ANGLE: Record<SortOption, number> = {
         width: 38px;
         height: 38px;
         margin-top: 0;
+      }
+      /* Handy: Online-Zelle kompakt (Anzahl + „+1 0:42“), untere Zeilen haben keinen Platz */
+      .deck .deck-lcd .deck-income,
+      .deck .deck-lcd .nk-lcd__div:has(+ .deck-income) {
+        display: flex;
+      }
+      .deck .deck-lcd .deck-income {
+        min-width: 0;
+        justify-content: flex-start;
+        gap: 2px;
+      }
+      .deck .deck-lcd .deck-income .nk-lcd__value {
+        font-size: 20px;
+        line-height: 20px;
+      }
+      .deck .deck-lcd .deck-income > .nk-lcd__label:last-child,
+      .deck .deck-in,
+      .deck .deck-narrow {
+        display: none;
       }
     }
   `,
@@ -942,6 +1000,21 @@ export class ToolbarComponent {
   readonly sortLabel = computed(() => SORT_LABELS[this.currentSort()]);
   readonly knobAngle = computed(() => `${KNOB_ANGLE[this.currentSort()]}deg`);
   readonly hasSelection = computed(() => this.selectionMode() && this.selectionCount() > 0);
+
+  /** Schmale Decks: dieselbe Info in der unteren Zeile der Schekel-Zelle */
+  readonly incomeShort = computed(() => {
+    if (this.creditService.incomePaused()) return 'LIMIT ERREICHT';
+    const turbo = this.creditService.turbo() ? 'TURBO ' : '';
+    return `${turbo}+${this.creditService.incomePerTick()} IN ${this.creditService.countdownLabel()}`;
+  });
+  readonly incomeAria = computed(
+    () =>
+      `${this.creditService.onlineCount()} online. ` +
+      (this.creditService.incomePaused()
+        ? 'Kein Zuwachs, Limit erreicht.'
+        : `Nächste Gutschrift ${this.creditService.incomePerTick()} N$ in ${this.creditService.secondsToNext() ?? '–'} Sekunden` +
+          (this.creditService.turbo() ? ', Spielhallen-Turbo aktiv.' : '.')),
+  );
 
   // Outputs
   readonly searchChange = output<string>();

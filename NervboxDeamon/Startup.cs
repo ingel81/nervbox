@@ -145,6 +145,7 @@ namespace NervboxDeamon
       services.AddSingleton<IMixerService, MixerService>();
       services.AddSingleton<IVoiceService, VoiceService>();
       services.AddSingleton<IGiphyService, GiphyService>();
+      services.AddSingleton<PresenceService>();
       services.AddSingleton<ICreditService, CreditService>();
       services.AddSingleton<IAchievementService, AchievementService>();
       services.AddSingleton<IVoteService, VoteService>();

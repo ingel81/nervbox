@@ -109,6 +109,10 @@ namespace NervboxDeamon.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("id");
 
+                    b.Property<int>("ArcadeTurboFactor")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("arcade_turbo_factor");
+
                     b.Property<int>("CostPerSoundPlay")
                         .HasColumnType("INTEGER")
                         .HasColumnName("cost_per_sound_play");
@@ -136,6 +140,14 @@ namespace NervboxDeamon.Migrations
                     b.Property<int>("MinCreditsToPlay")
                         .HasColumnType("INTEGER")
                         .HasColumnName("min_credits_to_play");
+
+                    b.Property<int>("OnlineCreditsPerMinute")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("online_credits_per_minute");
+
+                    b.Property<DateTime?>("PurgeDoneAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("purge_done_at");
 
                     b.HasKey("Id");
 

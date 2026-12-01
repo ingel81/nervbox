@@ -186,9 +186,9 @@ Jubiläumsedition „30 Jahre CABD“. Alles auf Branch `2026` (gepusht nach `or
 - Getestete Browser: Chrome, Firefox (Intro, 3D, Klicks ok), WebKit/Safari mit flachem Fallback.
 
 #### Offen
-- [ ] Wirtschafts-Umstellung Schekel → Holz („THE PURGE“) vor der LAN (26.12.): Umrechnung, Einkommen nur
-      online, Spielhalle beschleunigt, Ausdünnen der Credit-Buchungen – **vorher DB-Backup**.
-- [ ] Online-Anzeige und Countdown zur nächsten Auszahlung im LCD (Backend liefert die Daten noch nicht).
+- [x] Wirtschafts-Umstellung Schekel → Holz („THE PURGE“) – gebaut, siehe Phase 11; auf dem Pi noch
+      auszulösen (vor der LAN 26.12., **vorher DB-Backup**).
+- [x] Online-Anzeige und Countdown zur nächsten Auszahlung im LCD (Phase 11).
 - [ ] Safari/iPhone: 3D auf echtem Gerät prüfen, dann Fallback ggf. entfernen.
 - [ ] LAN 26.–30.12.: DNS-IP von `nervbox.sgeht.net` auf die Party-IP, danach zurück.
 - [ ] Nach der LAN: `2026` nach `master` mergen.
@@ -249,6 +249,55 @@ Tests: `../design/mixer-konzept/` (außerhalb des Repos).
 #### Mixer-Gerät
 - Neu geschrieben unter `nervbox-player/src/app/mixer/` (Bandmaschine EINFACH/STUDIO, Web Audio nativ,
   Autosave in IndexedDB, Upload als neues Pad). Der Mixer spielt nur im Browser – nie auf der Box.
+
+### Phase 11: Wirtschaft „THE PURGE“ (2026-11-30)
+
+Schekel (N$) werden einmalig zu Holz, danach gibt es N$ nur noch fürs Online-Sein.
+
+#### Einmalige Umstellung (Admin)
+- `POST /api/credit/purge` mit Body `{ "confirm": "THE PURGE" }`, nur Admin, läuft **genau einmal**
+  (`credit_settings.purge_done_at`; zweiter Aufruf → 409, ohne Bestätigung → 400).
+- Für jeden User außer Rolle `system`: Holz = ⌊(N$ / 10.000)² / 2⌋ (exakt in Ganzzahlen, ≤ 0 N$ → 0 Holz),
+  altes Holz verbrennt, N$ = Start-N$ (`initial_credits_user`, 50) – auch für Admins.
+- Alle alten `credit_transactions` werden gelöscht, je User eine neue Buchung `Purge`
+  („THE PURGE: 88.035 N$ → 38 Holz (altes Holz 10 verbrannt), Neustart mit 50 N$“).
+- Alles in einer DB-Transaktion unter dem Guthaben-Lock; danach (außerhalb) `VACUUM` +
+  `wal_checkpoint(TRUNCATE)`. Ergebnis pro User (alt N$, alt Holz, neu Holz) kommt zurück und steht im Log
+  (`THE PURGE …`, Level Warning). Clients bekommen `purgeDone` und laden Kontostand + Holz neu.
+- UI: Admin → Shekel-Einstellungen → Abschnitt „THE PURGE“: Knopf erst aktiv, wenn „THE PURGE“ exakt
+  eingetippt ist; danach Ergebnisliste + DB-Größe vorher/nachher.
+- Test auf der Dev-DB (Kopie der Produktion): 29 User, 241.345 Buchungen gelöscht, DB 24,3 MB → 2,7 MB,
+  alle Werte gegen die Formel geprüft (z. B. 88.035 N$ → 38 Holz, 36.375 N$ → 6 Holz), zweiter Lauf 409.
+
+#### Online-Einkommen statt Stundenbonus
+- Stundenbonus komplett entfernt (`ProcessHourlyCredits`, `TryGrantHourlyCredits`, „+N N$/h“). Die
+  Spalten `hourly_credits_*` und `users.last_credit_grant_at` bleiben in der DB, werden nicht mehr benutzt.
+- `PresenceService` (Singleton) zählt angemeldete Soundhub-Verbindungen je User (jede Player-Seite hält
+  den Soundhub offen, auch im Hintergrund-Tab). Gäste zählen nicht.
+- Takt alle 60 s (`CreditService.ProcessOnlineTick`): jeder online User (aktiv, nicht `system`) bekommt
+  `online_credits_per_minute` N$ (Vorgabe 1), Nicht-Admins bis `max_credits_user`.
+- **Spielhallen-Turbo:** Solange ein Spiel offen ist (jedes Spiel nutzt `app-game-frame` → `ArcadeService`
+  → Hub-Methode `SetArcade(bool)`), zählt die Minute × `arcade_turbo_factor` (Vorgabe 3). Gilt pro
+  Verbindung und verfällt beim Trennen. Levelprämien und Glücksspiel unverändert.
+- Buchungen bleiben klein: **eine** `OnlineIncome`-Zeile pro User und Stunde (Ortszeit Berlin,
+  `related_entity_id = online:yyyy-MM-ddTHH`), die fortgeschrieben wird („Online-Einkommen 12–13 Uhr: 37 Min,
+  davon 10 Turbo“).
+- Neue Einstellungen im Admin-Dialog („Online-Einkommen“), gespeichert über `PUT /api/credit/settings`.
+- Migration `20261130120000_AddOnlineIncomeAndPurge` (rein additiv: `online_credits_per_minute` = 1,
+  `arcade_turbo_factor` = 3, `purge_done_at` = NULL).
+
+#### LCD
+- Soundhub-Ereignis `presence` (bei Verbindung, bei Änderung der Online-Zahl und nach jedem Takt):
+  Online-Anzahl, nächster Takt, Serverzeit (Uhrabgleich), Intervall, N$/min, Turbo-Faktor.
+  Zusätzlich `GET /api/credit/presence` und `presence` in `GET /api/credit`.
+- Deck > 1560 px: eigene LCD-Zelle „● ONLINE n · +1 IN 0:42 · N$ PRO MINUTE“ (im Spiel blinkendes
+  „TURBO ×3“). ≤ 1560 px: „+1 IN 0:42“ unter dem Kontostand, „● n ONLINE“ unter dem Holz. Handy:
+  kompakte Zelle „● ONLINE n / +1 0:42“. Tooltip am Kontostand mit allen Details.
+- `creditUpdate` wird im Client nur noch für den eigenen User übernommen (beim Takt kommen viele
+  Updates direkt hintereinander, ein Signal hätte nur das letzte, fremde gehalten).
+- Test: zwei eingeloggte Browser (1600 + 1280 px), Online 2, Countdown läuft, Turbo +3 statt +1 je Takt,
+  Toolbar 1024–1600 px ohne Überlauf (auch mit Auswahl), Handy 360/390/768 px ohne Überlauf.
+- Dev-Test-Hook: `POST /api/credit/dev/online-tick` (Admin, nur `Development`, sonst 404).
 
 ---
 

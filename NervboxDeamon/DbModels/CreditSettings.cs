@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
@@ -51,5 +52,23 @@ namespace NervboxDeamon.DbModels
         /// </summary>
         [Column("min_credits_to_play")]
         public int MinCreditsToPlay { get; set; } = 1;
+
+        /// <summary>
+        /// THE PURGE: N$ pro Minute für jeden eingeloggten User mit offener Verbindung (Soundhub)
+        /// </summary>
+        [Column("online_credits_per_minute")]
+        public int OnlineCreditsPerMinute { get; set; } = 1;
+
+        /// <summary>
+        /// Faktor auf das Online-Einkommen, solange ein Spielhallen-Spiel offen ist
+        /// </summary>
+        [Column("arcade_turbo_factor")]
+        public int ArcadeTurboFactor { get; set; } = 3;
+
+        /// <summary>
+        /// Zeitpunkt der einmaligen Umstellung (THE PURGE); null = noch nicht gelaufen
+        /// </summary>
+        [Column("purge_done_at")]
+        public DateTime? PurgeDoneAt { get; set; }
     }
 }

@@ -1,7 +1,8 @@
-import { Injectable, inject, signal, effect } from '@angular/core';
+import { Injectable, inject, signal, effect, untracked } from '@angular/core';
 import { Observable, tap } from 'rxjs';
 import { ApiService } from './api.service';
 import { AuthService } from './auth.service';
+import { SignalRService } from './signalr.service';
 
 export interface InventoryInfo {
   wood: number;
@@ -23,6 +24,7 @@ export interface PurchaseResponse {
 export class InventoryService {
   private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
+  private readonly signalR = inject(SignalRService);
 
   // Inventory state
   readonly wood = signal<number>(10); // Default 10 wood
@@ -30,6 +32,11 @@ export class InventoryService {
   readonly isLoading = signal<boolean>(false);
 
   constructor() {
+    // THE PURGE gelaufen → Holz neu laden (altes Holz verbrannt, neues aus den N$)
+    effect(() => {
+      if (this.signalR.purgeDone() > 0) untracked(() => this.loadInventory());
+    });
+
     // Load inventory when user logs in
     effect(() => {
       if (this.auth.isLoggedIn()) {

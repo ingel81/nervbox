@@ -55,6 +55,18 @@ export interface CreditUpdateEvent {
   timestamp: string;
 }
 
+/** Online-Anzahl und Auszahlungstakt (Soundhub `presence`, bei Verbindung, Änderung und jedem Takt) */
+export interface PresenceEvent {
+  online: number;
+  /** nächster Auszahlungstakt (UTC, ISO) */
+  nextTickAt: string;
+  /** Serverzeit beim Senden (UTC, ISO) – gleicht die Client-Uhr aus */
+  serverTime: string;
+  intervalSeconds: number;
+  perMinute: number;
+  turboFactor: number;
+}
+
 // Re-export for convenience
 export type { AchievementEarnedEvent, VoteUpdateEvent };
 
@@ -69,6 +81,7 @@ export class SignalRService {
 
   readonly chatMessages = signal<ChatMessage[]>([]);
   readonly soundEvents = signal<SoundPlayedEvent[]>([]);
+  /** Letztes Update des eigenen Kontostands */
   readonly creditUpdates = signal<CreditUpdateEvent | null>(null);
   readonly achievementEarned = signal<AchievementEarnedEvent | null>(null);
   readonly voteUpdates = signal<VoteUpdateEvent | null>(null);
@@ -78,6 +91,12 @@ export class SignalRService {
   /** Ende einer Stimme (natürlich, gestoppt, Fehler) – verlustfrei als Strom */
   readonly soundEnded$ = new Subject<SoundEndedEvent>();
   readonly mixLevel = signal<MixLevelEvent | null>(null);
+  /** Letzter Online-Stand vom Server, mit lokalem Empfangszeitpunkt */
+  readonly presence = signal<(PresenceEvent & { receivedAt: number }) | null>(null);
+  /** Zählt hoch, sobald THE PURGE gelaufen ist (Kontostand + Holz neu laden) */
+  readonly purgeDone = signal(0);
+  /** Gewünschter Spielhallen-Status (wird nach jedem (Wieder-)Verbinden erneut gemeldet) */
+  private arcade = false;
 
   constructor() {
     // Sound-Hub mit dem aktuellen Login verbinden (Live-Steuerung/Ende-Meldung prüfen den Absender)
@@ -166,6 +185,9 @@ export class SignalRService {
     });
 
     this.soundConnection.on('creditUpdate', (event: CreditUpdateEvent) => {
+      // Nur der eigene Kontostand: Der Server schickt allen alle Updates, beim Online-Takt viele
+      // direkt hintereinander – ein Signal hielte nur das letzte (fremde) fest.
+      if (event.userId !== this.auth.currentUser()?.id) return;
       this.creditUpdates.set(event);
     });
 
@@ -177,20 +199,45 @@ export class SignalRService {
       this.voteUpdates.set(event);
     });
 
+    this.soundConnection.on('presence', (event: PresenceEvent) => {
+      this.presence.set({ ...event, receivedAt: Date.now() });
+    });
+
+    this.soundConnection.on('purgeDone', () => {
+      this.purgeDone.update((n) => n + 1);
+    });
+
     this.soundConnection.onclose(() => {
       this.soundConnected.set(false);
     });
 
     this.soundConnection.onreconnected(() => {
       this.soundConnected.set(true);
+      this.pushArcade();
     });
 
     try {
       await this.soundConnection.start();
       this.soundConnected.set(true);
+      this.pushArcade();
     } catch (err) {
       console.error('Sound SignalR connection failed:', err);
     }
+  }
+
+  /** Spielhallen-Spiel offen → Turbo fürs Online-Einkommen (Server merkt es sich pro Verbindung). */
+  setArcade(running: boolean): void {
+    if (this.arcade === running) return;
+    this.arcade = running;
+    this.pushArcade();
+  }
+
+  private pushArcade(): void {
+    if (this.soundConnection?.state !== signalR.HubConnectionState.Connected) return;
+    if (!this.auth.isLoggedIn()) return;
+    this.soundConnection
+      .invoke('SetArcade', this.arcade)
+      .catch((err) => console.warn('SetArcade failed:', err));
   }
 
   async sendChatMessage(message: string): Promise<void> {

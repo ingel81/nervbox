@@ -297,7 +297,7 @@ export class ShopDialogComponent {
       emoji: '⚡',
       price: 50000,
       status: 'coming_soon',
-      description: '+50% stündlich für 24h',
+      description: '+50% Online-N$ für 24h',
       category: 'premium',
     },
     {

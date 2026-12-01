@@ -1,12 +1,15 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   ViewChild,
+  inject,
   input,
   output,
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
+import { ArcadeService } from '../../core/services/arcade.service';
 
 /**
  * Ein Wert im LCD-Streifen des Spielrahmens.
@@ -135,6 +138,13 @@ export class GameFrameComponent {
   readonly pauseToggle = output<void>();
 
   @ViewChild('scroll', { static: true }) private scrollRef!: ElementRef<HTMLElement>;
+
+  constructor() {
+    // Spiel offen = Spielhallen-Turbo fürs Online-Einkommen
+    const arcade = inject(ArcadeService);
+    arcade.enter();
+    inject(DestroyRef).onDestroy(() => arcade.leave());
+  }
 
   /** Mess-Wurzel fuer fitCanvas(): enthaelt Kopf, Bildschirm und Fuss. */
   get root(): HTMLElement {

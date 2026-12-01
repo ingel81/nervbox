@@ -343,7 +343,7 @@ export class WelcomeTourService {
     this.tour.addStep({
       id: 'shekel',
       title: 'Nervbox Shekel (N$)',
-      text: 'Deine Währung! Jeder Sound kostet N$.<br><br>• Du bekommst stündlich neue N$<br>• Wird rot wenn fast leer<br>• Klick drauf für mehr Optionen!',
+      text: 'Deine Währung! Jeder Sound kostet N$.<br><br>• Solange du online bist, gibt es jede Minute N$ (Spielhalle: Turbo)<br>• Wird rot wenn fast leer<br>• Klick drauf für mehr Optionen!',
       attachTo: { element: '.credit-display', on: 'bottom' },
       buttons: this.getNavButtons(),
     });
@@ -629,7 +629,7 @@ export class WelcomeTourService {
     this.tour.addStep({
       id: 'admin-shekel',
       title: 'N$-Einstellungen',
-      text: 'Die Wirtschaft kontrollieren:<br><br>• Start-N$ für neue User<br>• Kosten pro Sound<br>• Stündliche Bonus-N$<br>• Maximum für User',
+      text: 'Die Wirtschaft kontrollieren:<br><br>• Start-N$ für neue User<br>• Kosten pro Sound<br>• Online-N$ pro Minute + Spielhallen-Turbo<br>• Maximum für User',
       attachTo: { element: '.cdk-overlay-pane', on: 'left' },
       buttons: this.getNavButtons(),
     });

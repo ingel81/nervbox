@@ -133,6 +133,28 @@
 .nk-lcd__glyph-off {
   fill: rgb(var(--nk-lcd-ink-rgb) / 0.08);
 } /* unbeleuchtete Pixel, wie die Geister-Ziffern */
+/* Invertiertes Etikett im LCD (dunkle Segmente, helle Schrift), z. B. „TURBO ×3“ */
+.nk-lcd__tag {
+  display: inline-block;
+  padding: 0 3px;
+  border-radius: 1px;
+  background: var(--nk-lcd-ink);
+  color: var(--nk-lcd-2);
+}
+.nk-lcd__tag--blink {
+  animation: nk-lcd-tag-blink 1.2s steps(1, end) infinite;
+}
+@keyframes nk-lcd-tag-blink {
+  50% {
+    background: rgb(var(--nk-lcd-ink-rgb) / 0.12);
+    color: var(--nk-lcd-ink);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nk-lcd__tag--blink {
+    animation: none;
+  }
+}
 .nk-lcd__div {
   width: 1px;
   flex-shrink: 0;

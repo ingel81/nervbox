@@ -1,7 +1,10 @@
 ﻿using System;
 using System.Linq;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using NervboxDeamon.Controllers.Base;
 using NervboxDeamon.DbModels;
 using NervboxDeamon.Services.Interfaces;
@@ -14,9 +17,63 @@ namespace NervboxDeamon.Controllers
     {
         private readonly ICreditService _creditService;
 
-        public CreditController(ICreditService creditService)
+        private readonly IWebHostEnvironment _env;
+
+        public CreditController(ICreditService creditService, IWebHostEnvironment env)
         {
             _creditService = creditService;
+            _env = env;
+        }
+
+        /// <summary>
+        /// GET /api/credit/presence - Online-Anzahl und nächster Auszahlungstakt (auch ohne Login)
+        /// </summary>
+        [HttpGet("presence")]
+        public IActionResult GetPresence()
+        {
+            return Ok(_creditService.GetPresenceInfo());
+        }
+
+        /// <summary>
+        /// POST /api/credit/purge - THE PURGE (Admin only, genau einmal). Body: { "confirm": "THE PURGE" }.
+        /// 400 ohne Bestätigung, 409 wenn schon gelaufen.
+        /// </summary>
+        [HttpPost("purge")]
+        [Authorize(Roles = "admin")]
+        public IActionResult Purge([FromBody] PurgeRequest request)
+        {
+            if (request?.Confirm != "THE PURGE")
+            {
+                return BadRequest(new { Error = "Bestätigung fehlt: \"THE PURGE\" eintippen" });
+            }
+
+            try
+            {
+                var outcome = _creditService.RunPurge(UserName);
+                if (outcome.AlreadyDone)
+                {
+                    return Conflict(new { Error = "THE PURGE ist schon gelaufen", DoneAt = outcome.DoneAt });
+                }
+                return Ok(outcome.Result);
+            }
+            catch (Exception ex)
+            {
+                Logger?.LogError(ex, "THE PURGE fehlgeschlagen (Transaktion zurückgerollt)");
+                return StatusCode(500, new { Error = ex.Message });
+            }
+        }
+
+        /// <summary>
+        /// POST /api/credit/dev/online-tick - Test-Hook: sofort einen Takt Online-Einkommen auslösen.
+        /// Nur im Development (sonst 404).
+        /// </summary>
+        [HttpPost("dev/online-tick")]
+        [Authorize(Roles = "admin")]
+        public IActionResult DevOnlineTick()
+        {
+            if (!_env.IsDevelopment()) return NotFound();
+            _creditService.ProcessOnlineTick();
+            return Ok(_creditService.GetPresenceInfo());
         }
 
         /// <summary>
@@ -28,14 +85,10 @@ namespace NervboxDeamon.Controllers
         {
             try
             {
-                var credits = _creditService.GetUserCredits(UserId);
                 var settings = _creditService.GetSettings();
-
-                // Also try to grant hourly credits if eligible
-                _creditService.TryGrantHourlyCredits(UserId);
                 var updatedCredits = _creditService.GetUserCredits(UserId);
 
-                // Details for the wallet tooltip: last hourly grant and today's movements
+                // Details for the wallet tooltip: today's movements
                 var user = DbContext.Users.Find(UserId);
                 var sinceMidnightUtc = DateTime.Today.ToUniversalTime();
                 var todayAmounts = DbContext.CreditTransactions
@@ -48,11 +101,9 @@ namespace NervboxDeamon.Controllers
                     Credits = updatedCredits,
                     CostPerPlay = settings.CostPerSoundPlay,
                     MaxCredits = settings.MaxCreditsUser,
-                    HourlyCreditsEnabled = settings.HourlyCreditsEnabled,
-                    HourlyCreditsAmount = settings.HourlyCreditsAmount,
-                    LastCreditGrantAt = user?.LastCreditGrantAt.HasValue == true
-                        ? DateTime.SpecifyKind(user.LastCreditGrantAt.Value, DateTimeKind.Utc)
-                        : (DateTime?)null,
+                    OnlineCreditsPerMinute = settings.OnlineCreditsPerMinute,
+                    ArcadeTurboFactor = settings.ArcadeTurboFactor,
+                    Presence = _creditService.GetPresenceInfo(),
                     IsAdmin = user?.Role == "admin",
                     TodayEarned = todayAmounts.Where(a => a > 0).Sum(),
                     TodaySpent = -todayAmounts.Where(a => a < 0).Sum()
@@ -104,6 +155,16 @@ namespace NervboxDeamon.Controllers
                 if (settings.MaxCreditsUser < 1)
                 {
                     return BadRequest(new { Error = "Max credits must be at least 1" });
+                }
+
+                if (settings.OnlineCreditsPerMinute < 0 || settings.OnlineCreditsPerMinute > 1000)
+                {
+                    return BadRequest(new { Error = "Online-N$ pro Minute: 0 bis 1000" });
+                }
+
+                if (settings.ArcadeTurboFactor < 1 || settings.ArcadeTurboFactor > 100)
+                {
+                    return BadRequest(new { Error = "Spielhallen-Turbo: Faktor 1 bis 100" });
                 }
 
                 var updatedSettings = _creditService.UpdateSettings(settings);
@@ -521,6 +582,11 @@ namespace NervboxDeamon.Controllers
                 return StatusCode(500, new { Error = ex.Message });
             }
         }
+    }
+
+    public class PurgeRequest
+    {
+        public string Confirm { get; set; }
     }
 
     public class CreditGrantRequest
