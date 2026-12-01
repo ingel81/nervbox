@@ -345,7 +345,8 @@ Schekel (N$) werden einmalig zu Holz, danach gibt es N$ nur noch fürs Online-Se
 - Safari/iPhone am echten Gerät (Ton im Mixer, 3D-Fallback).
 - LAN 26.–30.12.: DNS-IP umstellen, danach zurück; danach `2026` → `master` mergen.
 - Firefox: `rest.check` im Mixer 10/12 („Band läuft“) – bestand schon vor Phase 12, Ursache unklar.
-- Pi: alte Backups `/opt/backup-*` (~3 GB) bei Bedarf aufräumen.
+- Pi aufgeräumt (01.12.): Altdateien früherer Builds in `/opt/nervbox-stale-20261201` (nach ein paar Tagen
+  löschen); Backups nur noch `/opt/backup-20261126/nervbox-data` und `/opt/backup-20261201`.
 
 ---
 
