@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
 using System.IdentityModel.Tokens.Jwt;
@@ -98,16 +99,21 @@ namespace NervboxDeamon.Services
         // Check if username exists
         if (db.Users.Any(x => x.Username == model.Username))
         {
-          message = "User with this name already exists.";
+          message = "Dieser Benutzername ist schon vergeben.";
           return null;
         }
 
-        // Check if IP already has an account (1 account per IP)
-        if (db.Users.Any(x => x.IpAddress == ip))
+        // One account per IP and day: slows down multi-accounts for the starting credits. Not forever,
+        // because DHCP hands the same addresses to other people (e.g. at next year's LAN party).
+        var since = DateTime.UtcNow.AddHours(-24);
+        if (db.Users.Any(x => x.IpAddress == ip && x.CreatedAt > since))
         {
-          message = "Your IP has no more free account registrations.";
+          message = "Von diesem Gerät wurde in den letzten 24 Stunden schon ein Konto angelegt. Bitte melde dich damit an.";
           return null;
         }
+
+        // users.ip_address is unique: an older account gives the address up for the new one
+        db.Users.Where(x => x.IpAddress == ip).ExecuteUpdate(u => u.SetProperty(x => x.IpAddress, (string)null));
 
         // Get credit settings for initial credits
         var creditSettings = db.CreditSettings.FirstOrDefault();

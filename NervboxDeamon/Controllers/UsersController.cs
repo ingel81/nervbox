@@ -1,4 +1,5 @@
 ﻿using System;
+using Microsoft.Extensions.Logging;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -54,7 +55,8 @@ namespace NervboxDeamon.Controllers
 
             if (user == null)
             {
-                return BadRequest(message);
+                Logger.LogInformation("Registration rejected for {Username} from {Ip}: {Reason}", model.Username, ip, message);
+                return BadRequest(new { message });
             }
 
             return Ok(user);
