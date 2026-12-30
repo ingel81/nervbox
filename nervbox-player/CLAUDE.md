@@ -75,7 +75,7 @@ src/app/
 │   ├── chat-widget/              # Chat overlay widget
 │   ├── deck3d/                   # 3D-Szene (zwei Geräte), Relief, 3D-Ansicht, Kamerafahrt (three.js)
 │   ├── intro/                    # Lade-Intro (nutzt deck3d)
-│   ├── mini-games/               # Minispiele
+│   ├── mini-games/               # Minispiele (games/embedded/ = fertige HTML-Spiele im sandbox-iframe)
 │   ├── now-playing/              # Live playback indicator
 │   ├── shared/                   # Shared components
 │   ├── sound-grid/               # Sound list + cards

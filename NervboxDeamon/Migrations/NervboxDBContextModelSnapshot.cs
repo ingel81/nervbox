@@ -197,6 +197,59 @@ namespace NervboxDeamon.Migrations
                     b.ToTable("credit_transactions");
                 });
 
+            modelBuilder.Entity("NervboxDeamon.DbModels.MinigameRun", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Card")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("card");
+
+                    b.Property<int>("Failed")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("failed");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("finished_at");
+
+                    b.Property<string>("Game")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("game");
+
+                    b.Property<int>("Holes")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("holes");
+
+                    b.Property<DateTime>("LastHoleAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("last_hole_at");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("started_at");
+
+                    b.Property<int>("Strokes")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("strokes");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("Game", "FinishedAt");
+
+                    b.ToTable("minigame_runs");
+                });
+
             modelBuilder.Entity("NervboxDeamon.DbModels.Setting", b =>
                 {
                     b.Property<string>("Key")
@@ -502,6 +555,17 @@ namespace NervboxDeamon.Migrations
                 });
 
             modelBuilder.Entity("NervboxDeamon.DbModels.CreditTransaction", b =>
+                {
+                    b.HasOne("NervboxDeamon.DbModels.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("NervboxDeamon.DbModels.MinigameRun", b =>
                 {
                     b.HasOne("NervboxDeamon.DbModels.User", "User")
                         .WithMany()

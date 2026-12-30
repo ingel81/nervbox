@@ -5,6 +5,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { AuthService } from '../../core/services/auth.service';
 import { GAME_INFO } from './game-info';
+import type { EmbeddedGameKey } from './games/embedded/embedded-games';
 
 @Component({
   selector: 'app-game-selection-dialog',
@@ -356,9 +357,75 @@ export class GameSelectionDialogComponent {
       year: 0,
     },
   ];
+
+  /** Fertige HTML-Spiele im iframe (siehe games/embedded) */
+  readonly embeddedCarts = [
+    {
+      key: 'berlin',
+      kind: 'SPIELEN · NEU',
+      title: 'BERLIN-SPUREN',
+      text: 'Vom kleinen zum großen Polizisten!',
+      pay: 'Nur Spaß',
+      color: GAME_INFO.berlin.accent,
+      icon: GAME_INFO.berlin.icon,
+      year: GAME_INFO.berlin.year,
+      isNew: true,
+      soon: false,
+    },
+    {
+      key: 'eisen',
+      kind: 'SPIELEN · NEU',
+      title: 'HEILIGES EISEN',
+      text: 'Minigolf: neun Prüfungen im Himmel!',
+      pay: '3 - 10 N$/Bahn',
+      color: GAME_INFO.eisen.accent,
+      icon: GAME_INFO.eisen.icon,
+      year: GAME_INFO.eisen.year,
+      isNew: true,
+      soon: false,
+    },
+    {
+      key: 'sandwich2000',
+      kind: 'SPIELEN · NEU',
+      title: 'SANDWICH MAKER 2000',
+      text: 'Belegen, rösten, Galerie füllen!',
+      pay: 'Nur Spaß',
+      color: GAME_INFO.sandwich2000.accent,
+      icon: GAME_INFO.sandwich2000.icon,
+      year: GAME_INFO.sandwich2000.year,
+      isNew: true,
+      soon: false,
+    },
+    {
+      key: 'schatzflut',
+      kind: 'SPIELEN · NEU',
+      title: 'SCHATZFLUT',
+      text: 'Zwölf Schätze, ein Schiff!',
+      pay: 'Nur Spaß',
+      color: GAME_INFO.schatzflut.accent,
+      icon: GAME_INFO.schatzflut.icon,
+      year: GAME_INFO.schatzflut.year,
+      isNew: true,
+      soon: false,
+    },
+    {
+      key: 'sonnenbach',
+      kind: 'SPIELEN · NEU',
+      title: 'SONNENBACH',
+      text: 'Bau dir deine Stadt!',
+      pay: 'Nur Spaß',
+      color: GAME_INFO.sonnenbach.accent,
+      icon: GAME_INFO.sonnenbach.icon,
+      year: GAME_INFO.sonnenbach.year,
+      isNew: true,
+      soon: false,
+    },
+  ];
+
   readonly shelves = [
     { label: 'SCHACHT A · SPIELEN & CASINO', carts: this.carts.slice(0, 5) },
-    { label: 'SCHACHT B · NEU & DEMNÄCHST', carts: this.carts.slice(5) },
+    { label: 'SCHACHT B · FRISCH EINGETROFFEN', carts: this.embeddedCarts },
+    { label: 'SCHACHT C · NEU & DEMNÄCHST', carts: this.carts.slice(5) },
   ];
 
   start(key: string): void {
@@ -385,6 +452,12 @@ export class GameSelectionDialogComponent {
         return void this.startScratch();
       case 'claw':
         return void this.startClaw();
+      case 'berlin':
+      case 'eisen':
+      case 'sandwich2000':
+      case 'schatzflut':
+      case 'sonnenbach':
+        return void this.startEmbedded(key);
     }
   }
 
@@ -396,6 +469,19 @@ export class GameSelectionDialogComponent {
   async startPong(): Promise<void> {
     const { openPongGame } = await import('./games/pong/pong-invite-toast.component');
     await openPongGame(this.dialog);
+  }
+
+  async startEmbedded(key: EmbeddedGameKey): Promise<void> {
+    const { EmbeddedGameComponent } = await import('./games/embedded/embedded-game.component');
+    this.dialog.open(EmbeddedGameComponent, {
+      data: { key },
+      width: '95vw',
+      maxWidth: '1500px',
+      height: 'auto',
+      maxHeight: '95dvh',
+      panelClass: ['dark-dialog', 'game-dialog'],
+      disableClose: true,
+    });
   }
 
   async startArkanoid(): Promise<void> {

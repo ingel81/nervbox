@@ -20,6 +20,7 @@ namespace NervboxDeamon
         public DbSet<Achievement> Achievements { get; set; }
         public DbSet<UserAchievement> UserAchievements { get; set; }
         public DbSet<SoundVote> SoundVotes { get; set; }
+        public DbSet<MinigameRun> MinigameRuns { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -75,6 +76,14 @@ namespace NervboxDeamon
                 .HasOne(ct => ct.User)
                 .WithMany()
                 .HasForeignKey(ct => ct.UserId);
+
+            // MinigameRun: Relationship with User, index for the leaderboard
+            modelBuilder.Entity<MinigameRun>()
+                .HasOne(r => r.User)
+                .WithMany()
+                .HasForeignKey(r => r.UserId);
+            modelBuilder.Entity<MinigameRun>()
+                .HasIndex(r => new { r.Game, r.FinishedAt });
 
             // Store enum as string
             modelBuilder.Entity<CreditTransaction>()

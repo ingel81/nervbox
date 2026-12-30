@@ -911,6 +911,60 @@ namespace NervboxDeamon.Services
             }
         }
 
+        /// <summary>N$, die der User heute (Serverzeit) schon mit diesem Minispiel verdient hat.</summary>
+        public int GameRewardsToday(int userId, string game)
+        {
+            using var scope = _serviceProvider.CreateScope();
+            return GameRewardsToday(scope.ServiceProvider.GetRequiredService<NervboxDBContext>(), userId, game);
+        }
+
+        private static int GameRewardsToday(NervboxDBContext db, int userId, string game)
+        {
+            var since = DateTime.Today.ToUniversalTime();
+            var prefix = game + ":";
+            return db.CreditTransactions
+                .Where(t => t.UserId == userId && t.TransactionType == CreditTransactionType.GameReward
+                            && t.CreatedAt >= since && t.RelatedEntityId.StartsWith(prefix))
+                .Sum(t => t.Amount);
+        }
+
+        /// <summary>
+        /// Prämie mit Tageslimit pro Spiel (und Kontolimit für Nicht-Admins). Liefert den tatsächlich gezahlten Betrag;
+        /// die Chat-Nachricht geht auch raus, wenn nichts mehr gezahlt wird.
+        /// </summary>
+        public int PayGameReward(int userId, int amount, string game, string entityId, string description, int dailyCap, string chatMessage)
+        {
+            lock (BalanceLock)
+            {
+                using var scope = _serviceProvider.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<NervboxDBContext>();
+                var user = db.Users.Find(userId);
+                if (user == null) return 0;
+
+                var paid = Math.Min(amount, dailyCap - GameRewardsToday(db, userId, game));
+                if (user.Role != "admin") paid = Math.Min(paid, GetSettings().MaxCreditsUser - user.Credits);
+                paid = Math.Max(0, paid);
+
+                if (paid > 0)
+                {
+                    user.Credits += paid;
+                    db.CreditTransactions.Add(new CreditTransaction
+                    {
+                        UserId = userId,
+                        Amount = paid,
+                        TransactionType = CreditTransactionType.GameReward,
+                        Description = description,
+                        BalanceAfter = user.Credits,
+                        RelatedEntityId = entityId
+                    });
+                    db.SaveChanges();
+                    BroadcastCreditUpdate(userId, user.Credits);
+                }
+                if (chatMessage != null) BroadcastSystemChatMessage(chatMessage, userId);
+                return paid;
+            }
+        }
+
         public (int reward, int newBalance) ClaimMinigameReward(int userId, string gameName, int level)
         {
             lock (BalanceLock)

@@ -26,6 +26,7 @@ parent/
 │   └── start-dev.ps1 / .bat    # Lokaler Dev-Server (Windows)
 │
 ├── instruments/                ← Nicht versioniert (~115MB, 384 One-Shots für den Mixer: beatkit/ 99 synth., acoustic/ 32 + bass-real/ 31 CC0 Karoryfer)
+├── minigames/                  ← Nicht versioniert (~20MB, fertige HTML-Spiele der Spielhalle, siehe README dort)
 └── sounds/                     ← Nicht versioniert (~235MB, 658 MP3s)
 ```
 
@@ -60,13 +61,15 @@ GET  /api/sound/{hash}/file        # Sound-Datei streamen (Browser)
 POST /api/sound/upload             # Sound hochladen (≤ 200 MB; Tag "remixes" → Chat-Bon "NEUER REMIX")
 GET  /api/sound/statistics/*       # Top Sounds/Users
 POST /api/users/auth/login         # Login → JWT
-POST /api/users/auth/register      # Register (1x pro IP)
+POST /api/users/auth/register      # Register (1x pro IP und 24 h)
 GET  /api/tag                      # Alle Tags
 GET  /api/chat                     # Chat Historie
 GET  /api/credit                   # Eigener Kontostand + Online-Einkommen (onlineCreditsPerMinute, arcadeTurboFactor, presence)
 GET  /api/credit/presence          # Online-Anzahl + nächster Auszahlungstakt (LCD-Countdown)
 GET  /api/credit/settings          # Shekel-Einstellungen (Admin); PUT speichert (inkl. Online-N$/min, Turbo-Faktor)
 POST /api/credit/purge             # THE PURGE (Admin, genau einmal): Body {"confirm":"THE PURGE"}; 409 wenn schon gelaufen
+POST /api/minigame/eisen/start|hole      # Heiliges Eisen: Runde/Bahn melden, Server legt Prämie fest (max. 100 N$/Tag)
+GET  /api/minigame/eisen/leaderboard     # Bestenliste
 POST /api/credit/dev/online-tick   # Test-Hook: sofort ein Online-Takt (Admin, nur Development)
 
 SignalR Hubs:
@@ -80,6 +83,7 @@ pro User und Stunde. Kein Stundenbonus mehr.
 
 Statisch:
   /instruments/...                 # Instrumente des Mixers (Dev: ../instruments, Pi: wwwroot/instruments)
+  /minigames/...                   # Fertige HTML-Spiele (Dev: ../minigames, Pi: wwwroot/minigames), per CSP-sandbox abgeschottet
   /mixer, /mixer/*                 # alte Mixer-App: 302 auf /?view=mixer (Query sounds= bleibt)
 ```
 

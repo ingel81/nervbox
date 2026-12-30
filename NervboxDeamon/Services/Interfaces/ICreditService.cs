@@ -92,6 +92,12 @@ namespace NervboxDeamon.Services.Interfaces
         /// </summary>
         (int reward, int newBalance) ClaimMinigameReward(int userId, string gameName, int level);
 
+        /// <summary>N$, die der User heute schon mit diesem Minispiel verdient hat.</summary>
+        int GameRewardsToday(int userId, string game);
+
+        /// <summary>Prämie mit Tageslimit pro Spiel; entityId muss mit "game:" beginnen. Liefert den gezahlten Betrag.</summary>
+        int PayGameReward(int userId, int amount, string game, string entityId, string description, int dailyCap, string chatMessage);
+
         /// <summary>
         /// Process Plinko game result - deduct bet and add winnings
         /// </summary>

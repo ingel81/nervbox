@@ -11,6 +11,11 @@
     "changeOrigin": true,
     "ws": true
   },
+  "/minigames": {
+    "target": "http://localhost:4710",
+    "secure": false,
+    "changeOrigin": true
+  },
   "/instruments": {
     "target": "http://localhost:4710",
     "secure": false,

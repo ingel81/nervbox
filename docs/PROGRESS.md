@@ -350,6 +350,30 @@ Schekel (N$) werden einmalig zu Holz, danach gibt es N$ nur noch fürs Online-Se
 
 ---
 
+### Phase 13: Fertige HTML-Spiele in der Spielhalle (2026-12-28)
+
+- Neu in „Schacht B“: **Berlin-Spuren, Heiliges Eisen, Sandwich Maker 2000, Schatzflut, Sonnenbach** – ohne N$-Belohnung außer Heiliges Eisen
+  (Spielhallen-Turbo gilt wie bei jedem Spiel).
+- Die Spiele laufen fast unverändert im sandbox-iframe ohne `allow-same-origin` (`games/embedded/`); zusätzlich setzt das
+  Backend unter `/minigames` eine CSP-Sandbox. Kein Zugriff auf Login-Token und API.
+- `public/games/bridge.js` liefert localStorage-Ersatz (Spielstand pro Benutzer im Browser des Players), Escape und Pause.
+- Dateien liegen **nicht im öffentlichen Repo** (Lizenzen teils offen), sondern in `../minigames`; `deploy.ps1` überträgt sie.
+  Neues Spiel hinzufügen: siehe README dort.
+- **Heiliges Eisen mit Prämien und Bestenliste** (`MinigameRunService`, Tabelle `minigame_runs`): Das Spiel meldet nur „Bahn n,
+  x Schläge“, Beträge legt der Server fest: geschafft 3 N$, unter Par 5, Hole-in-one 10, alle neun geschafft +20, höchstens
+  100 N$ am Tag. Schutz: Bahnen nur der Reihe nach, mindestens 3 s Abstand, doppelte Meldungen zahlen nicht. Ein manipulierter
+  Browser kann trotzdem Schlagzahlen erfinden. Bestenliste = beste beendete Runde je User, ohne Admins.
+
+### Statistik pro Jahr (29.12.2026)
+- Statistik-Dialog: Umschalter 2026 / 2025 / Gesamt für alle drei Tabs, Vorgabe ist das neueste Jahr mit Daten.
+- API: `GET /api/sound/statistics/years`, `?year=` bei `topsounds`, `topusers`, `topfavorites`; ohne Jahr = gesamt. Kalenderjahr in UTC.
+
+### Docker-Betrieb hinter Reverse-Proxy (30.12.2026)
+- `AppSettings:TrustedProxies` (bzw. `AppSettings__TrustedProxies__0`): IP des Proxys/Tunnels. Erst damit sieht die Box die echte
+  Besucher-IP; ohne den Eintrag teilen sich alle die Proxy-IP und nur eine Registrierung pro 24 h geht durch.
+- Nicht im Image, als Ordner einbinden: `instruments` und `minigames` nach `/app/wwwroot/`.
+- `mpg123` ist im Image: neue Sounds werden auch im Container eingemessen. Pakete auf 11.0.1 (zwei Sicherheitslücken behoben).
+
 ## Offene Ideen (für später)
 
 ### Credit-System (Phase 5)

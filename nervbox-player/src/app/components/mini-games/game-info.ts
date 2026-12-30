@@ -14,7 +14,12 @@ export type GameKey =
   | 'roulette'
   | 'pong'
   | 'scratch'
-  | 'claw';
+  | 'claw'
+  | 'berlin'
+  | 'eisen'
+  | 'sandwich2000'
+  | 'schatzflut'
+  | 'sonnenbach';
 
 export interface GameInfo {
   key: GameKey;
@@ -88,6 +93,41 @@ export const GAME_INFO: Record<GameKey, GameInfo> = {
     title: 'Hotdog-Greifer',
     icon: 'soup_kitchen',
     accent: '#9A4A2E',
+    year: 2026,
+  },
+  berlin: {
+    key: 'berlin',
+    title: 'Berlin-Spuren',
+    icon: 'local_police',
+    accent: '#2F5F8F',
+    year: 2026,
+  },
+  eisen: {
+    key: 'eisen',
+    title: 'Heiliges Eisen',
+    icon: 'golf_course',
+    accent: '#8A6A1E',
+    year: 2026,
+  },
+  sandwich2000: {
+    key: 'sandwich2000',
+    title: 'Sandwich Maker 2000',
+    icon: 'breakfast_dining',
+    accent: '#A3562B',
+    year: 2026,
+  },
+  schatzflut: {
+    key: 'schatzflut',
+    title: 'Schatzflut',
+    icon: 'sailing',
+    accent: '#1F6F78',
+    year: 2026,
+  },
+  sonnenbach: {
+    key: 'sonnenbach',
+    title: 'Sonnenbach',
+    icon: 'holiday_village',
+    accent: '#4E7A3A',
     year: 2026,
   },
 };

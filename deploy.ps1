@@ -218,10 +218,20 @@ Write-Header "4/5 Dateien uebertragen"
 
 # Anwendung (ohne DB, Instrumente, Reste der frueheren Mixer-App und dotnet-Zwischenordner linux-arm64)
 Write-Host "Uebertrage Anwendung..."
-Send-Directory $ReleasePath $PiAppPath -Exclude @('nervbox.db', 'nervbox.db-shm', 'nervbox.db-wal', 'linux-arm64', 'wwwroot/mixer', 'wwwroot/instruments')
+Send-Directory $ReleasePath $PiAppPath -Exclude @('nervbox.db', 'nervbox.db-shm', 'nervbox.db-wal', 'linux-arm64', 'wwwroot/mixer', 'wwwroot/instruments', 'wwwroot/minigames')
 # Ausfuehrungsrechte setzen (gehen beim Packen unter Windows verloren)
 Invoke-Pi "cd '$PiAppPath' && chmod +x NervboxDeamon createdump *.so"
 Write-Ok "Anwendung uebertragen"
+
+# Fertige HTML-Spiele der Spielhalle (nicht im Repo, ~20 MB): immer mitnehmen, wenn lokal vorhanden
+$MinigamesPath = [IO.Path]::GetFullPath((Join-Path $ScriptDir '../minigames'))
+if (Test-Path $MinigamesPath) {
+    Send-Directory $MinigamesPath "$PiAppPath/wwwroot/minigames"
+    Write-Ok "Minispiele uebertragen"
+}
+else {
+    Write-Warn "Minispiele nicht gefunden ($MinigamesPath) - die Module in Schacht B melden 'nicht installiert'"
+}
 
 # Instrumente des Mixers (wwwroot/instruments -> /instruments): nur beim ersten Deployment
 # (oder -ForceInstruments). Liegt noch der Bestand der frueheren Mixer-App auf dem Pi, wird er
