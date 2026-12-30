@@ -5,6 +5,7 @@ import { MatMenuModule } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatDialog } from '@angular/material/dialog';
+import { ConfigService } from '../../core/services/config.service';
 import { AuthService } from '../../core/services/auth.service';
 import { FavoritesService } from '../../core/services/favorites.service';
 import { CreditService } from '../../core/services/credit.service';
@@ -66,7 +67,9 @@ const KNOB_ANGLE: Record<SortOption, number> = {
           ><span class="nk-logo__stripe nk-logo__stripe--5"></span>
         </span>
         <span class="nk-logo__word">NERVBOX</span>
-        <span class="nk-logo__sub">30 JAHRE CABD · 1996–2026</span>
+        <span class="nk-logo__sub" [matTooltip]="config.versionInfo()">{{
+          config.brandLine()
+        }}</span>
       </div>
 
       <!-- Suche -->
@@ -636,6 +639,11 @@ const KNOB_ANGLE: Record<SortOption, number> = {
     .deck .nk-logo__word {
       font-size: 24px;
     }
+    /* Tooltip mit Build-Datum: die Wortmarke selbst lässt die Maus durch */
+    .deck .nk-logo__sub {
+      pointer-events: auto;
+      align-self: flex-start;
+    }
     /* Die Suche gibt nach, wenn es auf dem Deck eng wird (Auswahl: zusätzliche Tasten „Abwählen“
        und „In Mixer“) – so ragt rechts nie etwas über die Gehäusekante. */
     .deck .search-container {
@@ -721,7 +729,8 @@ const KNOB_ANGLE: Record<SortOption, number> = {
     }
     @media (max-width: 1680px) {
       .nk-logo__sub {
-        display: none;
+        font-size: 9px;
+        letter-spacing: 0.3px;
       }
       .deck .nk-logo {
         justify-content: center;
@@ -982,6 +991,8 @@ export class ToolbarComponent {
   readonly avatarService = inject(AvatarService);
   readonly inventoryService = inject(InventoryService);
   private readonly dialog = inject(MatDialog);
+
+  readonly config = inject(ConfigService);
 
   readonly sortOptions = SORT_OPTIONS;
   readonly sortLabels = SORT_LABELS;

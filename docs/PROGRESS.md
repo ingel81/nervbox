@@ -374,6 +374,11 @@ Schekel (N$) werden einmalig zu Holz, danach gibt es N$ nur noch fürs Online-Se
 - Nicht im Image, als Ordner einbinden: `instruments` und `minigames` nach `/app/wwwroot/`.
 - `mpg123` ist im Image: neue Sounds werden auch im Container eingemessen. Pakete auf 11.0.1 (zwei Sicherheitslücken behoben).
 
+### Versionsnummer (v2027-01, 30.12.2026)
+- Zeile unter dem Logo (mobil im „Mehr“-Menü): Countdown zur nächsten LAN + Version, während der LAN „CABD <Jahr>“. Tooltip: Build-Datum, Commit.
+- **Bei jedem Release hochzählen:** `InformationalVersion` in `NervboxDeamon.csproj` (Schema `v{Jahr der nächsten LAN}-{Nr.}`).
+  Einmal im Jahr die LAN-Tage in `NervboxDeamon/AppVersion.cs`. `/api/config` liefert alles an den Player.
+
 ## Offene Ideen (für später)
 
 ### Credit-System (Phase 5)

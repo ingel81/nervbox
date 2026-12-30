@@ -85,6 +85,7 @@ jobs:
         with:
           context: .
           file: nervbox/Dockerfile
+          build-args: GIT_SHA=${{ github.sha }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

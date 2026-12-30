@@ -26,7 +26,9 @@ RUN dotnet restore NervboxDeamon/NervboxDeamon.csproj
 # Copy source and build
 COPY nervbox/NervboxDeamon/ NervboxDeamon/
 WORKDIR /src/NervboxDeamon
-RUN dotnet publish -c Release -o /app/publish --no-restore
+# commit shown in the version tooltip (no .git in the build context)
+ARG GIT_SHA=
+RUN dotnet publish -c Release -o /app/publish --no-restore -p:SourceRevisionId=$GIT_SHA
 
 # -----------------------------------------------------------------------------
 # Stage 2: nervbox-player Build (Angular 22)
@@ -75,7 +77,7 @@ EXPOSE 8080
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD wget --no-verbose --tries=1 --spider http://localhost:8080/api/sound || exit 1
+    CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:8080/api/sound || exit 1
 
 # Start application
 ENTRYPOINT ["dotnet", "NervboxDeamon.dll"]

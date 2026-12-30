@@ -4,7 +4,13 @@
     <TargetFramework>net11.0</TargetFramework>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <TypeScriptToolsVersion>Latest</TypeScriptToolsVersion>
+    <!-- Version shown below the player's logo: v{year of the next LAN}-{running number}, raise with every release -->
+    <InformationalVersion>v2027-01</InformationalVersion>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="BuildDate" Value="$([System.DateTime]::UtcNow.ToString('yyyy-MM-dd'))" />
+  </ItemGroup>
 
   <ItemGroup>
     <Compile Remove="Entities\**" />

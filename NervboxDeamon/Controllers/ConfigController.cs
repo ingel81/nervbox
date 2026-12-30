@@ -30,8 +30,12 @@ namespace NervboxDeamon.Controllers
         // PlaybackMode: "Local" = server plays sound, "Browser" = client streams
         PlaybackMode = _appSettings.PlaybackMode.ToString(),
 
-        // Version info (can be extended)
-        Version = "2.0.0"
+        // Version and next LAN (line below the player's logo)
+        Version = AppVersion.Name,
+        AppVersion.Commit,
+        AppVersion.BuildDate,
+        AppVersion.LanStart,
+        AppVersion.LanEnd
       });
     }
   }

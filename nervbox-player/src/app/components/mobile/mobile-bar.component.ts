@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { AuthService } from '../../core/services/auth.service';
+import { ConfigService } from '../../core/services/config.service';
 import { LoudnessService } from '../../core/services/loudness.service';
 import { NowPlayingService } from '../../core/services/now-playing.service';
 import { ShopDialogComponent } from '../shop/shop-dialog.component';
@@ -84,6 +85,7 @@ interface MenuItem {
             }
           </div>
         }
+        <span class="mb-version">{{ config.brandLine() }}</span>
       </div>
     }
 
@@ -337,6 +339,13 @@ interface MenuItem {
       z-index: 50;
       background: rgb(8 6 5 / 0.6);
     }
+    .mb-version {
+      padding: 2px 6px 4px;
+      text-align: center;
+      font: 600 11px var(--nk-font-ui);
+      letter-spacing: 1.2px;
+      color: var(--nk-iv-2);
+    }
     .mb-sheet {
       position: fixed;
       left: 12px;
@@ -360,6 +369,7 @@ export class MobileBarComponent {
   readonly nowPlaying = inject(NowPlayingService);
   private readonly dialog = inject(MatDialog);
   private readonly loudness = inject(LoudnessService);
+  readonly config = inject(ConfigService);
 
   readonly view = input<MobileView>('sounds');
   readonly viewChange = output<MobileView>();
