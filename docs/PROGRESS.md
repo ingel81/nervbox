@@ -377,7 +377,7 @@ Schekel (N$) werden einmalig zu Holz, danach gibt es N$ nur noch fürs Online-Se
 ### Versionsnummer (v2027-01, 30.12.2026)
 - Zeile unter dem Logo (mobil im „Mehr“-Menü): Countdown zur nächsten LAN + Version, während der LAN „CABD <Jahr>“. Tooltip: Build-Datum, Commit.
 - **Bei jedem Release hochzählen:** `InformationalVersion` in `NervboxDeamon.csproj` (Schema `v{Jahr der nächsten LAN}-{Nr.}`).
-  Einmal im Jahr die LAN-Tage in `NervboxDeamon/AppVersion.cs`. `/api/config` liefert alles an den Player.
+  `/api/config` liefert sie an den Player. Der Countdown rechnet selbst: LAN ist jedes Jahr vom 26. bis 30.12.
 
 ## Offene Ideen (für später)
 

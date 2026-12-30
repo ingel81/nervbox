@@ -5,14 +5,10 @@ namespace NervboxDeamon
 {
   /// <summary>
   /// Version of this build. The number itself lives in NervboxDeamon.csproj (InformationalVersion):
-  /// v{year of the next LAN}-{running number}. The next LAN is set here, once a year.
+  /// v{year of the next LAN}-{running number}.
   /// </summary>
   public static class AppVersion
   {
-    /// <summary>First and last day of the next LAN party (local dates, countdown below the player's logo).</summary>
-    public const string LanStart = "2027-12-26";
-    public const string LanEnd = "2027-12-30";
-
     private static readonly string[] Parts =
       (typeof(AppVersion).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev").Split('+', 2);
 

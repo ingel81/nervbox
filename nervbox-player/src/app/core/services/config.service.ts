@@ -9,9 +9,6 @@ export interface AppConfig {
   /** Commit-Kürzel und Build-Datum (yyyy-MM-dd) des Servers */
   commit?: string;
   buildDate?: string;
-  /** Erster und letzter Tag der nächsten LAN (yyyy-MM-dd) */
-  lanStart?: string;
-  lanEnd?: string;
 }
 
 @Injectable({
@@ -32,7 +29,7 @@ export class ConfigService {
   /** Zeile unter der Wortmarke: Countdown zur LAN + Version des Servers */
   readonly brandLine = computed(() => {
     const c = this.config();
-    const lan = lanCountdown(c?.lanStart, c?.lanEnd, this.now());
+    const lan = lanCountdown(this.now());
     return c?.version?.startsWith('v') ? `${lan} · ${c.version}` : lan;
   });
 
