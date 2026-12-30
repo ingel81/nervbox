@@ -91,14 +91,35 @@ namespace NervboxDeamon.Controllers
       }
     }
 
+    /// <summary>
+    /// GET /api/sound/statistics/years - Jahre mit Abspielungen, neuestes zuerst
+    /// </summary>
+    [HttpGet("statistics/years")]
+    public IActionResult StatisticYears()
+    {
+      return Ok(this.DbContext.SoundUsages.Select(u => u.PlayedAt.Year).Distinct().OrderByDescending(y => y).ToList());
+    }
+
+    // Zeitraum für die Statistiken: ein Kalenderjahr (UTC), ohne Jahr alles
+    private static (DateTime From, DateTime To) YearRange(int? year)
+    {
+      if (year is null or < 2000 or > 9000)
+      {
+        return (DateTime.MinValue, DateTime.MaxValue);
+      }
+      var from = new DateTime(year.Value, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+      return (from, from.AddYears(1));
+    }
+
     [HttpGet]
     [Route("statistics/topusers")]
-    public IActionResult TopUsers()
+    public IActionResult TopUsers([FromQuery] int? year = null)
     {
       try
       {
+        var (from, to) = YearRange(year);
         // the shared "admin" account and the system user stay out of rankings
-        return Ok(this.DbContext.SoundUsages.Where(u => u.User.Username != "admin" && u.User.Role != "system").GroupBy(g => new { id = g.User.Id, name = g.User.Username }).Select(g => new
+        return Ok(this.DbContext.SoundUsages.Where(u => u.PlayedAt >= from && u.PlayedAt < to && u.User.Username != "admin" && u.User.Role != "system").GroupBy(g => new { id = g.User.Id, name = g.User.Username }).Select(g => new
         {
           PlayedById = g.Key.id,
           Name = g.Key.name,
@@ -117,12 +138,12 @@ namespace NervboxDeamon.Controllers
 
     [HttpGet]
     [Route("statistics/topsounds")]
-    public IActionResult TopSounds()
+    public IActionResult TopSounds([FromQuery] int? year = null)
     {
       try
       {
-
-        var affe = this.DbContext.SoundUsages.Join(this.DbContext.Sounds, outer => outer.SoundHash, inner => inner.Hash, (usages, sounds) => new { usages, sounds }).GroupBy((a) => new { hash = a.usages.SoundHash, fileName = a.sounds.FileName }).Select(a => new
+        var (from, to) = YearRange(year);
+        var affe = this.DbContext.SoundUsages.Where(u => u.PlayedAt >= from && u.PlayedAt < to).Join(this.DbContext.Sounds, outer => outer.SoundHash, inner => inner.Hash, (usages, sounds) => new { usages, sounds }).GroupBy((a) => new { hash = a.usages.SoundHash, fileName = a.sounds.FileName }).Select(a => new
         {
           Hash = a.Key.hash,
           Name = a.Key.fileName,
@@ -549,11 +570,13 @@ namespace NervboxDeamon.Controllers
     /// GET /api/sound/statistics/topfavorites - Top 25 meistfavorisierte Sounds
     /// </summary>
     [HttpGet("statistics/topfavorites")]
-    public IActionResult TopFavorites()
+    public IActionResult TopFavorites([FromQuery] int? year = null)
     {
       try
       {
+        var (from, to) = YearRange(year);
         var topFavorites = this.DbContext.UserFavorites
+          .Where(f => f.CreatedAt >= from && f.CreatedAt < to)
           .Join(this.DbContext.Sounds, fav => fav.SoundHash, sound => sound.Hash, (fav, sound) => new { fav, sound })
           .GroupBy(x => new { x.sound.Hash, x.sound.Name })
           .Select(g => new

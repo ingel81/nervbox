@@ -26,6 +26,7 @@ import { GifPickerComponent } from './gif-picker.component';
 import { UserAvatarComponent } from '../shared/user-avatar/user-avatar.component';
 import { UserCacheService } from '../../core/services/user-cache.service';
 import { SoundService } from '../../core/services/sound.service';
+import { LinkPartsPipe } from '../../shared/pipes/link-parts.pipe';
 
 type ChatTab = 'chat' | 'activity';
 
@@ -57,6 +58,7 @@ const REMIX_PREFIX = /^NEUER REMIX:\s*/;
     MatProgressSpinnerModule,
     GifPickerComponent,
     UserAvatarComponent,
+    LinkPartsPipe,
   ],
   template: `
     <aside class="nk-printer chat" aria-label="Chat">
@@ -203,7 +205,21 @@ const REMIX_PREFIX = /^NEUER REMIX:\s*/;
                         <span class="nk-printer__gif-tag">GIF</span>
                       </span>
                     } @else {
-                      <span class="nk-printer__text">{{ msg.message }}</span>
+                      <span class="nk-printer__text">
+                        @for (part of msg.message | linkParts; track $index) {
+                          @if (part.href) {
+                            <a
+                              class="nk-printer__link"
+                              [href]="part.href"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              >{{ part.text }}</a
+                            >
+                          } @else {
+                            <ng-container>{{ part.text }}</ng-container>
+                          }
+                        }
+                      </span>
                     }
                   </div>
                 }

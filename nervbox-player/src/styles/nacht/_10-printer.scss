@@ -135,6 +135,16 @@
 .nk-printer__text {
   font-size: 14px;
   line-height: 1.3;
+  overflow-wrap: anywhere; /* lange Links laufen sonst aus dem Bon */
+}
+.nk-printer__link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.nk-printer__link:hover,
+.nk-printer__link:focus-visible {
+  text-decoration-thickness: 2px;
 }
 /* GIF-Vorschau: Rasterdruck-Bild mit Ecketikett */
 .nk-printer__gif {

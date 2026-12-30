@@ -12,8 +12,15 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { catchError, forkJoin, of, Subscription } from 'rxjs';
 import { SoundService } from '../../core/services/sound.service';
 import { TopSound, TopUser } from '../../core/models';
+
+interface Stats {
+  sounds: TopSound[];
+  users: TopUser[];
+  favorites: TopSound[];
+}
 
 @Component({
   selector: 'app-stats-dialog',
@@ -54,6 +61,28 @@ import { TopSound, TopUser } from '../../core/models';
             </button>
           }
         </div>
+        @if (years().length > 0) {
+          <div class="st-years" role="group" aria-label="Zeitraum">
+            @for (y of years(); track y) {
+              <button
+                type="button"
+                [attr.aria-pressed]="year() === y"
+                [class]="year() === y ? 'st-year st-year--on' : 'st-year'"
+                (click)="selectYear(y)"
+              >
+                {{ y }}
+              </button>
+            }
+            <button
+              type="button"
+              [attr.aria-pressed]="year() === null"
+              [class]="year() === null ? 'st-year st-year--on' : 'st-year'"
+              (click)="selectYear(null)"
+            >
+              Gesamt
+            </button>
+          </div>
+        }
         @if (loading()) {
           <div class="st-state"><span class="nk-spin" aria-hidden="true"></span>lädt …</div>
         } @else if (rows().length === 0) {
@@ -100,6 +129,33 @@ import { TopSound, TopUser } from '../../core/models';
     .st-ico {
       color: var(--nk-iv);
       filter: drop-shadow(0 0 4px rgb(255 226 176 / 0.6));
+    }
+    .st-years {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 10px 0;
+    }
+    .st-year {
+      padding: 5px 12px;
+      border: 1px solid var(--nk-key-line);
+      border-radius: var(--nk-r-sm);
+      background: rgb(0 0 0 / 0.3);
+      color: var(--nk-iv-2);
+      font: 600 13px var(--nk-font-mono);
+      cursor: pointer;
+    }
+    .st-year:hover {
+      color: var(--nk-iv);
+    }
+    .st-year--on {
+      color: var(--nk-iv);
+      border-color: var(--nk-iv);
+      box-shadow: 0 0 6px rgb(var(--nk-lamp-rgb) / 0.5);
+    }
+    .st-year:focus-visible {
+      outline: 2px solid var(--nk-iv);
+      outline-offset: 2px;
     }
     .st-state {
       display: flex;
@@ -149,12 +205,13 @@ export class StatsDialogComponent implements OnInit {
   private readonly soundService = inject(SoundService);
   private readonly dialogRef = inject(MatDialogRef<StatsDialogComponent>);
 
-  readonly topSounds = signal<TopSound[]>([]);
-  readonly topUsers = signal<TopUser[]>([]);
-  readonly topFavorites = signal<TopSound[]>([]);
-  readonly loadingSounds = signal(true);
-  readonly loadingUsers = signal(true);
-  readonly loadingFavorites = signal(true);
+  private request?: Subscription;
+
+  /** Jahre mit Daten, neuestes zuerst; null = gesamter Zeitraum */
+  readonly years = signal<number[]>([]);
+  readonly year = signal<number | null>(null);
+  private readonly stats = signal<Stats | null>(null);
+  readonly loading = computed(() => this.stats() === null);
 
   readonly tabs = [
     { key: 'sounds', label: 'Top Sounds' },
@@ -165,14 +222,12 @@ export class StatsDialogComponent implements OnInit {
   /** 15 Segmente für die Pegel-Balken (Anzeige der vorhandenen Zahlen) */
   readonly segs = Array.from({ length: 15 }, (_, i) => i);
 
-  readonly loading = computed(
-    () => [this.loadingSounds(), this.loadingUsers(), this.loadingFavorites()][this.tab()],
-  );
-
   readonly rows = computed(() => {
     const t = this.tab();
+    const stats = this.stats();
+    if (!stats) return [];
     const list: { name: string; count: number }[] =
-      t === 0 ? this.topSounds() : t === 1 ? this.topUsers() : this.topFavorites();
+      t === 0 ? stats.sounds : t === 1 ? stats.users : stats.favorites;
     const max = Math.max(1, ...list.map((r) => r.count));
     return list.map((r) => ({
       name: r.name,
@@ -182,39 +237,24 @@ export class StatsDialogComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.loadStats();
+    this.soundService
+      .getStatisticYears()
+      .pipe(catchError(() => of<number[]>([])))
+      .subscribe((years) => {
+        this.years.set(years);
+        this.selectYear(years[0] ?? null);
+      });
   }
 
-  private loadStats(): void {
-    this.soundService.getTopSounds().subscribe({
-      next: (sounds) => {
-        this.topSounds.set(sounds);
-        this.loadingSounds.set(false);
-      },
-      error: () => {
-        this.loadingSounds.set(false);
-      },
-    });
-
-    this.soundService.getTopUsers().subscribe({
-      next: (users) => {
-        this.topUsers.set(users);
-        this.loadingUsers.set(false);
-      },
-      error: () => {
-        this.loadingUsers.set(false);
-      },
-    });
-
-    this.soundService.getTopFavorites().subscribe({
-      next: (favorites) => {
-        this.topFavorites.set(favorites);
-        this.loadingFavorites.set(false);
-      },
-      error: () => {
-        this.loadingFavorites.set(false);
-      },
-    });
+  selectYear(year: number | null): void {
+    this.year.set(year);
+    this.stats.set(null);
+    this.request?.unsubscribe();
+    this.request = forkJoin({
+      sounds: this.soundService.getTopSounds(year).pipe(catchError(() => of<TopSound[]>([]))),
+      users: this.soundService.getTopUsers(year).pipe(catchError(() => of<TopUser[]>([]))),
+      favorites: this.soundService.getTopFavorites(year).pipe(catchError(() => of<TopSound[]>([]))),
+    }).subscribe((stats) => this.stats.set(stats));
   }
 
   onClose(): void {

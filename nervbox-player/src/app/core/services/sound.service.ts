@@ -15,6 +15,10 @@ interface PlaySoundResponse {
   voiceId?: number;
 }
 
+function yearQuery(year?: number | null): string {
+  return year ? `?year=${year}` : '';
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -114,16 +118,22 @@ export class SoundService {
     return this.api.get<void>('/sound/killAll');
   }
 
-  getTopSounds(): Observable<TopSound[]> {
-    return this.api.get<TopSound[]>('/sound/statistics/topsounds');
+  /** Jahre mit Abspielungen, neuestes zuerst */
+  getStatisticYears(): Observable<number[]> {
+    return this.api.get<number[]>('/sound/statistics/years');
   }
 
-  getTopUsers(): Observable<TopUser[]> {
-    return this.api.get<TopUser[]>('/sound/statistics/topusers');
+  /** Ohne Jahr: Gesamtstatistik */
+  getTopSounds(year?: number | null): Observable<TopSound[]> {
+    return this.api.get<TopSound[]>(`/sound/statistics/topsounds${yearQuery(year)}`);
   }
 
-  getTopFavorites(): Observable<TopSound[]> {
-    return this.api.get<TopSound[]>('/sound/statistics/topfavorites');
+  getTopUsers(year?: number | null): Observable<TopUser[]> {
+    return this.api.get<TopUser[]>(`/sound/statistics/topusers${yearQuery(year)}`);
+  }
+
+  getTopFavorites(year?: number | null): Observable<TopSound[]> {
+    return this.api.get<TopSound[]>(`/sound/statistics/topfavorites${yearQuery(year)}`);
   }
 
   // Helper to get unique tags from all sounds
