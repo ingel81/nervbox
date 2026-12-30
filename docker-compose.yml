@@ -26,6 +26,9 @@ services:
       - nervbox-data:/data
       # Logs (optional, can be removed if not needed)
       - nervbox-logs:/var/log/nervbox
+      # Mixer samples and HTML games (not part of the image)
+      - ./instruments:/app/wwwroot/instruments:ro
+      - ./minigames:/app/wwwroot/minigames:ro
     networks:
       - nervbox-network
     healthcheck:

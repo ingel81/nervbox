@@ -7,8 +7,10 @@
 # Stage 2: Build nervbox-player (Angular 22, includes the mixer device)
 # Stage 3: Runtime Image
 #
-# The mixer's instrument samples (../instruments, ~55 MB) are not part of the image:
-# mount them at /app/wwwroot/instruments (served as /instruments).
+# Not part of the image, mount them read-only:
+#   mixer samples (../instruments) at /app/wwwroot/instruments
+#   HTML games   (../minigames)   at /app/wwwroot/minigames
+# Behind a reverse proxy set AppSettings__TrustedProxies__0 to its IP address (real client IPs).
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -49,6 +51,7 @@ FROM mcr.microsoft.com/dotnet/aspnet:11.0-alpine AS runtime
 # Install required packages
 RUN apk add --no-cache \
     icu-libs \
+    mpg123 \
     tzdata
 
 # Set environment

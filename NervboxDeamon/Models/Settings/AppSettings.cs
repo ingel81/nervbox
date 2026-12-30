@@ -49,6 +49,12 @@ namespace NervboxDeamon.Models.Settings
     /// </summary>
     public string TtsUrl { get; set; } = "http://127.0.0.1:5002";
 
+    /// <summary>
+    /// Addresses of reverse proxies whose X-Forwarded-* headers are trusted (e.g. the Cloudflare tunnel container).
+    /// Empty = loopback only: every visitor behind the proxy would share the proxy's address.
+    /// </summary>
+    public string[] TrustedProxies { get; set; } = Array.Empty<string>();
+
     public SSHSettings SSH { get; set; }
     public CameraSettings Camera1 { get; set; }
   }

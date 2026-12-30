@@ -147,6 +147,7 @@ namespace NervboxDeamon
       services.AddSingleton<IGiphyService, GiphyService>();
       services.AddSingleton<PresenceService>();
       services.AddSingleton<ICreditService, CreditService>();
+      services.AddSingleton<MinigameRunService>();
       services.AddSingleton<IAchievementService, AchievementService>();
       services.AddSingleton<IVoteService, VoteService>();
       services.AddSingleton<IShopService, ShopService>();
@@ -185,10 +186,13 @@ namespace NervboxDeamon
       _logger = logger;
       _logger.LogInformation("Configuring NervboxDeamon");
 
-      app.UseForwardedHeaders(new ForwardedHeadersOptions
+      var forwarded = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.All };
+      foreach (var proxy in Configuration.GetSection("AppSettings:TrustedProxies").Get<string[]>() ?? Array.Empty<string>())
       {
-        ForwardedHeaders = ForwardedHeaders.All
-      });
+        if (System.Net.IPAddress.TryParse(proxy, out var address)) forwarded.KnownProxies.Add(address);
+        else _logger.LogWarning("TrustedProxies: {Proxy} is not an IP address", proxy);
+      }
+      app.UseForwardedHeaders(forwarded);
 
       // One log line per API call (static files, sound/avatar downloads and websockets only at Debug).
       app.UseSerilogRequestLogging(options =>
@@ -250,6 +254,7 @@ namespace NervboxDeamon
       // /mixer...        -> the former standalone mixer app: redirect into the player (/?view=mixer)
 
       MapInstruments(app, env);
+      MapMinigames(app, env);
       MapLegacyMixer(app);
 
       if (env.EnvironmentName == "Development")
@@ -385,6 +390,52 @@ namespace NervboxDeamon
                   OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "public, max-age=604800",
                 });
               }
+            }
+            appInner.Run(context =>
+            {
+              context.Response.StatusCode = StatusCodes.Status404NotFound;
+              return System.Threading.Tasks.Task.CompletedTask;
+            });
+          });
+    }
+
+    /// <summary>
+    /// Ready-made HTML games of the arcade, shown by the player in a sandboxed iframe.
+    /// Dev: ../minigames next to the repos. Pi: wwwroot/minigames (deploy.ps1). Not part of the public repo.
+    /// The CSP sandboxes the pages even when opened directly: third-party code never gets the player's
+    /// origin (login token) and cannot call the API. Unknown files answer 404.
+    /// </summary>
+    private void MapMinigames(IApplicationBuilder app, IWebHostEnvironment env)
+    {
+      const string csp = "sandbox allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox; "
+        + "default-src 'self' 'unsafe-inline' data: blob:; connect-src data: blob:; frame-ancestors 'self'";
+      var candidates = new System.Collections.Generic.List<string>();
+      if (env.EnvironmentName == "Development")
+        candidates.Add(Path.GetFullPath(Path.Combine(env.ContentRootPath, "../../minigames")));
+      if (!string.IsNullOrEmpty(env.WebRootPath))
+        candidates.Add(Path.Combine(env.WebRootPath, "minigames"));
+
+      var gamesPath = candidates.FirstOrDefault(Directory.Exists);
+      if (gamesPath == null)
+        _logger?.LogWarning("Minigames folder not found (looked in: {Paths}) - /minigames answers 404", string.Join(", ", candidates));
+
+      app.UseWhen(
+          context => context.Request.Path.StartsWithSegments("/minigames", StringComparison.OrdinalIgnoreCase),
+          appInner =>
+          {
+            if (gamesPath != null)
+            {
+              appInner.UseStaticFiles(new StaticFileOptions
+              {
+                FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(gamesPath),
+                RequestPath = "/minigames",
+                OnPrepareResponse = ctx =>
+                {
+                  // names carry no hash: revalidate (304), so an updated game arrives at once
+                  ctx.Context.Response.Headers.CacheControl = "no-cache";
+                  ctx.Context.Response.Headers.ContentSecurityPolicy = csp;
+                },
+              });
             }
             appInner.Run(context =>
             {
