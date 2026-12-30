@@ -1,5 +1,7 @@
 # Docker Deployment auf Unraid mit Cloudflare Tunnel
 
+> Laufender Betrieb, Updates und der Umzug zum Pi: [JAHRESLAUF.md](JAHRESLAUF.md)
+
 Diese Anleitung beschreibt das Deployment von Nervbox als Docker-Container auf einem Unraid-Server mit sicherem Internetzugang via Cloudflare Tunnel.
 
 ## Voraussetzungen
@@ -78,6 +80,8 @@ Erstelle die Konfigurationsdatei `/mnt/user/appdata/nervbox/appsettings.Docker.j
     "SoundPath": "/data/sounds",
     "AvatarPath": "/data/avatars",
     "PlaybackMode": "Browser",
+    "TtsUrl": "",
+    "TrustedProxies": ["IP_DES_CLOUDFLARED_CONTAINERS"],
     "CesiumAccessToken": ""
   },
   "Giphy": {
@@ -112,10 +116,12 @@ services:
     volumes:
       - /mnt/user/appdata/nervbox:/data
       - /mnt/user/appdata/nervbox/appsettings.Docker.json:/app/appsettings.Docker.json:ro
+      - /mnt/user/appdata/nervbox/instruments:/app/wwwroot/instruments:ro
+      - /mnt/user/appdata/nervbox/minigames:/app/wwwroot/minigames:ro
     networks:
       - nervbox-network
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/api/sound"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8080/api/sound"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -162,6 +168,8 @@ Falls du die Unraid UI bevorzugst:
 | Port | `8080` → `8080` |
 | Path `/data` | `/mnt/user/appdata/nervbox` |
 | Path `/app/appsettings.Docker.json` | `/mnt/user/appdata/nervbox/appsettings.Docker.json` (Read Only) |
+| Path `/app/wwwroot/instruments` | `/mnt/user/appdata/nervbox/instruments` (Read Only) |
+| Path `/app/wwwroot/minigames` | `/mnt/user/appdata/nervbox/minigames` (Read Only) |
 | Variable `ASPNETCORE_ENVIRONMENT` | `Docker` |
 | Variable `TZ` | `Europe/Berlin` |
 
@@ -253,11 +261,11 @@ chmod 644 /mnt/user/appdata/nervbox/nervbox.db
 - **SSL/TLS**: Automatisch via Cloudflare
 - **DDoS-Schutz**: Inkludiert bei Cloudflare
 - **JWT Auth**: 14-Tage Token-Authentifizierung bleibt aktiv
-- **IP-Registrierung**: 1 Account pro IP (kann durch Cloudflare-Proxy-IPs beeinflusst werden)
+- **IP-Registrierung**: 1 Account pro IP und 24 h. Dafür muss `TrustedProxies` die IP des Tunnel-Containers enthalten (feste IP vergeben), sonst haben alle Besucher dieselbe IP
 
 ## GitHub Actions (Automatische Builds)
 
-Das Repository enthält einen GitHub Actions Workflow, der bei jedem Push auf `main` automatisch:
+Das Repository enthält einen GitHub Actions Workflow, der bei jedem Push auf `master` automatisch:
 
 1. Das Docker-Image baut
 2. Es zu Docker Hub pusht (`ingel81/nervbox:latest`)
@@ -289,6 +297,8 @@ Die Konfiguration liegt in deiner gemounteten `appsettings.Docker.json`:
     "SoundPath": "/data/sounds",
     "AvatarPath": "/data/avatars",
     "PlaybackMode": "Browser",
+    "TtsUrl": "",
+    "TrustedProxies": ["IP_DES_CLOUDFLARED_CONTAINERS"],
     "CesiumAccessToken": ""
   },
   "Giphy": {
@@ -302,6 +312,8 @@ Die Konfiguration liegt in deiner gemounteten `appsettings.Docker.json`:
 | Setting | Beschreibung |
 |---------|--------------|
 | `Secret` | JWT-Signatur-Key (min. 32 Zeichen). **Muss geheim bleiben!** |
+| `TrustedProxies` | IPs der Proxys/Tunnel, denen die echte Besucher-IP geglaubt wird |
+| `TtsUrl` | Sprachausgabe-Dienst (nur Pi), im Container leer |
 | `PlaybackMode` | `Browser` = Sound im Browser, `Local` = Sound auf Server |
 | `CesiumAccessToken` | Optional: Für 3D-Karte im Tower Defense Minigame |
 | `Giphy.ApiKeys` | Optional: Für GIF-Suche im Chat |

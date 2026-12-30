@@ -141,8 +141,8 @@ Internet → Cloudflare (SSL, DDoS) → Cloudflare Tunnel → Unraid Docker → 
 
 ### Phase 9: Nervbox 2026 – „Nachtschicht“ (Branch `2026`, 26.–28.11.2026)
 
-Jubiläumsedition „30 Jahre CABD“. Alles auf Branch `2026` (gepusht nach `origin/2026`, **Merge nach
-`master` erst nach der LAN**), live auf dem Pi. Letzter Stand: `6881a3b`.
+Jubiläumsedition „30 Jahre CABD“. Alles auf Branch `2026` entwickelt,
+seit 30.12.2026 in `master`.
 
 #### Oberfläche (Player)
 - **Nachtschicht-Redesign** (`644d894`): Gerät um 3 Uhr nachts – Deck mit LCD, Tag-Schiene, Pad-Platte,
@@ -190,8 +190,7 @@ Jubiläumsedition „30 Jahre CABD“. Alles auf Branch `2026` (gepusht nach `or
       auszulösen (vor der LAN 26.12., **vorher DB-Backup**).
 - [x] Online-Anzeige und Countdown zur nächsten Auszahlung im LCD (Phase 11).
 - [ ] Safari/iPhone: 3D auf echtem Gerät prüfen, dann Fallback ggf. entfernen.
-- [ ] LAN 26.–30.12.: DNS-IP von `nervbox.sgeht.net` auf die Party-IP, danach zurück.
-- [ ] Nach der LAN: `2026` nach `master` mergen.
+- [x] LAN 26.–30.12.2026 gelaufen, `2026` in `master`, Betrieb auf Unraid umgezogen (siehe [JAHRESLAUF.md](JAHRESLAUF.md)).
 
 ---
 
@@ -343,7 +342,6 @@ Schekel (N$) werden einmalig zu Holz, danach gibt es N$ nur noch fürs Online-Se
 
 #### Offen
 - Safari/iPhone am echten Gerät (Ton im Mixer, 3D-Fallback).
-- LAN 26.–30.12.: DNS-IP umstellen, danach zurück; danach `2026` → `master` mergen.
 - Firefox: `rest.check` im Mixer 10/12 („Band läuft“) – bestand schon vor Phase 12, Ursache unklar.
 - Pi aufgeräumt (01.12.): Altdateien früherer Builds in `/opt/nervbox-stale-20261201` (nach ein paar Tagen
   löschen); Backups nur noch `/opt/backup-20261126/nervbox-data` und `/opt/backup-20261201`.
@@ -379,6 +377,12 @@ Schekel (N$) werden einmalig zu Holz, danach gibt es N$ nur noch fürs Online-Se
 - **Bei jedem Release hochzählen:** `InformationalVersion` in `NervboxDeamon.csproj` (Schema `v{Jahr der nächsten LAN}-{Nr.}`).
   `/api/config` liefert sie an den Player. Der Countdown rechnet selbst: LAN ist jedes Jahr vom 26. bis 30.12.
 
+### Stand beim Einmotten (30.12.2026)
+- Live: `v2027-01` auf Unraid. 38 Konten, 806 Sounds. Pi ausgeschaltet, Reserve bis zur nächsten LAN.
+- Offen, nichts davon eilig: Safari/iPhone am echten Gerät; Heiliges Eisen setzt Münzen/Power-ups nicht je Runde zurück;
+  Top Sounds zählt auch das `admin`-Konto; die Jahresstatistik zählt das ganze Kalenderjahr, nicht nur die LAN-Tage;
+  auf dem 3D-Gehäuse steht noch „30 Jahre CABD“.
+
 ## Offene Ideen (für später)
 
 ### Credit-System (Phase 5)
@@ -395,7 +399,7 @@ Schekel (N$) werden einmalig zu Holz, danach gibt es N$ nur noch fürs Online-Se
 ## Architektur
 
 ```
-/home/joerg/projects/nervbox/
+D:/Source/nervbox/
 ├── nervbox/                      # Haupt-Repository
 │   ├── NervboxDeamon/            # .NET 11 Backend
 │   ├── nervbox-player/           # Angular 22 Player UI
@@ -403,6 +407,7 @@ Schekel (N$) werden einmalig zu Holz, danach gibt es N$ nur noch fürs Online-Se
 │   ├── deploy.ps1                # Deployment Script (Windows)
 │   └── start-dev.ps1             # Dev Server Script (Windows)
 ├── instruments/                  # Instrumente des Mixers (nicht versioniert)
+├── minigames/                    # Fertige HTML-Spiele (nicht versioniert)
 └── sounds/                       # Sound-Dateien (nicht versioniert)
 ```
 
@@ -425,7 +430,7 @@ Der Mixer liegt im Player (`nervbox-player/src/app/mixer/`); das frühere Repo `
 ./start-dev.ps1 start   # Backend + Player starten (Mixer ist Teil des Players)
 ./start-dev.ps1 stop    # Alles stoppen
 
-# Deployment
+# Deployment auf den Pi (Unraid: siehe JAHRESLAUF.md)
 ./deploy.ps1            # Normal
 ./deploy.ps1 -ForceDb   # DB überschreiben
 ```
@@ -436,6 +441,8 @@ Der Mixer liegt im Player (`nervbox-player/src/app/mixer/`); das frühere Repo `
 
 | Datei | Inhalt |
 |-------|--------|
+| [JAHRESLAUF.md](JAHRESLAUF.md) | Umzug Unraid ↔ Pi, Updates unterm Jahr, Sicherungen |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Pi-Setup, HTTPS, Troubleshooting |
+| [DOCKER-DEPLOYMENT.md](DOCKER-DEPLOYMENT.md) | Docker/Unraid mit Cloudflare-Tunnel von Grund auf |
 | [todo.md](todo.md) | Offene Ideen |
 | [../CLAUDE.md](../CLAUDE.md) | Claude Code Anweisungen |

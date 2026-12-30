@@ -2,7 +2,7 @@
 
 ## Projekt
 
-**Nervbox** - Soundboard-System für Raspberry Pi mit Web-Interface.
+**Nervbox** - Soundboard-System mit Web-Interface. Unterm Jahr als Docker-Container auf Unraid (öffentlich), auf der LAN (26.–30.12.) auf dem Raspberry Pi.
 
 ## Repos & Struktur
 
@@ -37,6 +37,7 @@ gebraucht: Der Mixer ist ein Gerät im Player.
 
 | Datei | Inhalt |
 |-------|--------|
+| [docs/JAHRESLAUF.md](docs/JAHRESLAUF.md) | **Zuerst lesen:** Umzug Unraid ↔ Pi, Updates, Sicherungen |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Pi Deployment Anleitung |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | Entwicklungsfortschritt |
 | [docs/todo.md](docs/todo.md) | Offene Ideen |
@@ -96,7 +97,9 @@ Statisch:
 .\start-dev.ps1 stop             # Stoppen (nur eigene Prozesse)
 .\start-dev.ps1 status           # Status prüfen
 
-# Deployment auf den Pi (192.168.0.188)
+# Unterm Jahr (Unraid): Version in NervboxDeamon.csproj hochzählen, master pushen, in Unraid "force update"
+
+# Deployment auf den Pi (nur zur LAN; PI_HOST in deploy.conf muss die IP sein)
 .\deploy.ps1                     # Normal (DB+Sounds nur beim 1. Mal)
 .\deploy.ps1 -ForceDb            # DB überschreiben (Bestätigung)
 .\deploy.ps1 -ForceSounds        # Sounds überschreiben (Bestätigung)
@@ -124,9 +127,9 @@ Lokal spielt der Sound im **Browser** (`PlaybackMode: Browser` in `appsettings.D
 ## URLs (Production)
 
 ```
-http://PI_IP/             # Player (Nervbox)
-http://PI_IP/?view=mixer  # Mixer (zweites Gerät im Player; /mixer leitet hierher um)
-http://PI_IP/api/         # API
+https://nervbox.sgeht.net/             # Player (Nervbox)
+https://nervbox.sgeht.net/?view=mixer  # Mixer (zweites Gerät im Player; /mixer leitet hierher um)
+https://nervbox.sgeht.net/api/         # API
 ```
 
 ## Gitignored (Secrets)
